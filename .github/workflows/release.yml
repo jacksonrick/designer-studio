@@ -141,7 +141,15 @@ jobs:
           done
 
       - name: 打包
-        run: pnpm tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+        shell: bash
+        run: |
+          set -o pipefail
+          # 失败时把末尾日志打成 annotation（actions 日志需登录才能看，annotation 公开可见）
+          if pnpm tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} 2>&1 | tee build.log; then
+            exit 0
+          fi
+          echo "::error title=打包失败::$(tail -n 25 build.log | tr '\n' '|' | tr -d '\r' | sed 's/%/%25/g' | cut -c1-4000)"
+          exit 1
 
       # Tauri 自带的 dmg 打包会用 AppleScript 调 Finder 排版窗口，无 GUI 的 runner 上必然超时；
       # 这里改用 hdiutil 直接做 DMG（没有背景图与图标位置，但拖进 Applications 一样用）。
