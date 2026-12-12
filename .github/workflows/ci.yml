@@ -1,0 +1,72 @@
+# 提交 / PR 校验：前端类型 + 纯逻辑验证脚本 + 前端构建 + Rust 编译与单测
+#
+# 只跑「不需要打包」的检查，跨平台问题靠 release.yml 的三平台构建兜底。
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # ort 走 download-binaries：构建期要联网拉官方预编译 ONNX Runtime（CPU EP）
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: 校验（${{ matrix.os }}）
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Linux 足够覆盖前端 / 纯逻辑脚本 / Rust 编译；macOS 与 Windows 的真实打包见 release.yml
+        os: [ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v4
+        # 不写 version：读 package.json 的 packageManager（pnpm@12.15.0），保证与本地一致
+
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 类型检查
+        run: pnpm typecheck
+
+      - name: 纯逻辑验证脚本
+        run: |
+          pnpm verify:catalog
+          pnpm verify:image
+          pnpm verify:tasks
+          pnpm verify:local-ai
+
+      - name: 前端构建
+        run: pnpm build
+
+      - name: 安装 Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: 缓存 Rust 产物
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Rust 编译检查
+        working-directory: src-tauri
+        run: cargo check
+
+      - name: Rust 单元测试
+        working-directory: src-tauri
+        run: cargo test --lib

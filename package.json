@@ -1,0 +1,61 @@
+{
+  "name": "studio",
+  "private": true,
+  "version": "0.1.0",
+  "description": "设计师本地 AI 视觉工作台（无限画布 + Agent）",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jacksonrick/designer-studio.git"
+  },
+  "homepage": "https://github.com/jacksonrick/designer-studio#readme",
+  "bugs": {
+    "url": "https://github.com/jacksonrick/designer-studio/issues"
+  },
+  "type": "module",
+  "packageManager": "pnpm@12.15.0",
+  "scripts": {
+    "dev": "tauri dev",
+    "dev:web": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "verify:catalog": "rm -rf .verify-out && mkdir -p .verify-out && printf '{\"type\":\"commonjs\"}' > .verify-out/package.json && tsc scripts/verify-catalog.ts --ignoreConfig --ignoreDeprecations 6.0 --types node --rootDir . --outDir .verify-out --module commonjs --target es2022 --moduleResolution node --resolveJsonModule --esModuleInterop --skipLibCheck --strict && node .verify-out/scripts/verify-catalog.js",
+    "verify:image": "rm -rf .verify-out && mkdir -p .verify-out && printf '{\"type\":\"commonjs\"}' > .verify-out/package.json && tsc scripts/verify-image.ts --ignoreConfig --ignoreDeprecations 6.0 --types node --rootDir . --outDir .verify-out --module commonjs --target es2022 --moduleResolution node --resolveJsonModule --esModuleInterop --skipLibCheck --strict && node .verify-out/scripts/verify-image.js",
+    "verify:tasks": "rm -rf .verify-out && mkdir -p .verify-out && printf '{\"type\":\"commonjs\"}' > .verify-out/package.json && tsc scripts/verify-tasks.ts --ignoreConfig --ignoreDeprecations 6.0 --types node --rootDir . --outDir .verify-out --module commonjs --target es2022 --moduleResolution node --resolveJsonModule --esModuleInterop --skipLibCheck --strict && node .verify-out/scripts/verify-tasks.js",
+    "verify:align": "rm -rf .verify-out && mkdir -p .verify-out && printf '{\"type\":\"commonjs\"}' > .verify-out/package.json && tsc scripts/verify-align.ts --ignoreConfig --ignoreDeprecations 6.0 --types node --rootDir . --outDir .verify-out --module commonjs --target es2022 --moduleResolution node --resolveJsonModule --esModuleInterop --skipLibCheck --strict && node .verify-out/scripts/verify-align.js",
+    "verify:local-ai": "rm -rf .verify-out && mkdir -p .verify-out && printf '{\"type\":\"commonjs\"}' > .verify-out/package.json && tsc scripts/verify-local-ai.ts --ignoreConfig --ignoreDeprecations 6.0 --types node --rootDir . --outDir .verify-out --module commonjs --target es2022 --moduleResolution node --resolveJsonModule --esModuleInterop --skipLibCheck --strict && node .verify-out/scripts/verify-local-ai.js",
+    "verify:sketch": "rm -rf .verify-out && mkdir -p .verify-out && printf '{\"type\":\"commonjs\"}' > .verify-out/package.json && tsc scripts/verify-sketch.ts --ignoreConfig --ignoreDeprecations 6.0 --types node --rootDir . --outDir .verify-out --module commonjs --target es2022 --moduleResolution node --resolveJsonModule --esModuleInterop --skipLibCheck --strict && node .verify-out/scripts/verify-sketch.js",
+    "verify:agent": "rm -rf .verify-out && mkdir -p .verify-out && printf '{\"type\":\"commonjs\"}' > .verify-out/package.json && tsc scripts/verify-agent.ts --ignoreConfig --ignoreDeprecations 6.0 --types node --rootDir . --outDir .verify-out --module commonjs --target es2022 --moduleResolution node --resolveJsonModule --esModuleInterop --skipLibCheck --strict && node .verify-out/scripts/verify-agent.js",
+    "verify:browser": "node scripts/browser-check.mjs",
+    "tauri": "tauri",
+    "verify:live": "rm -rf .verify-out && mkdir -p .verify-out && printf '{\"type\":\"commonjs\"}' > .verify-out/package.json && tsc scripts/verify-live.ts --ignoreConfig --ignoreDeprecations 6.0 --types node --rootDir . --outDir .verify-out --module commonjs --target es2022 --moduleResolution node --resolveJsonModule --esModuleInterop --skipLibCheck --strict && node .verify-out/scripts/verify-live.js"
+  },
+  "dependencies": {
+    "@earendil-works/pi-agent-core": "^1.8.0",
+    "@earendil-works/pi-ai": "^1.8.0",
+    "@tauri-apps/api": "~2.12.5",
+    "@xyflow/react": "^13.0.3",
+    "framer-motion": "^15.0.1",
+    "lucide-react": "^1.87.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@tauri-apps/cli": "~2.12.6",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.1.8",
+    "@types/react-dom": "^19.1.6",
+    "@vitejs/plugin-react": "^6.0.2",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~6.0.3",
+    "vite": "^8.0.16"
+  },
+  "pnpm": {
+    "ignoredBuiltDependencies": [
+      "protobufjs"
+    ]
+  }
+}

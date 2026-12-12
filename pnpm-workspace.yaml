@@ -1,0 +1,6 @@
+allowBuilds:
+  protobufjs: false
+minimumReleaseAgeExclude:
+  - framer-motion@15.0.1
+  - motion-dom@15.0.1
+  - motion-utils@15.0.0

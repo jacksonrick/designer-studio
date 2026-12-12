@@ -1,0 +1,482 @@
+@import "tailwindcss";
+
+/* ============================================================
+   Studio 主题系统
+   - 深色为基线，浅色可选
+   - 组件内禁止硬编码颜色，一律使用下列语义变量
+   - 每个自定义色提供浅色 + 深色两套
+   ============================================================ */
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* 表面 */
+  --surface-app: #1c1c1e;
+  --surface-canvas: #262626; /* 内容层：中性灰，避免干扰色彩判断 */
+  --surface-raised: #2c2c2e;
+  --surface-control: #3a3a3c;
+  --surface-hover: rgba(255, 255, 255, 0.06);
+  --surface-selected: rgba(10, 132, 255, 0.18);
+  --background: #1c1c1e;
+
+  /* 控件/导航层材质（Liquid Glass 只用于这一层） */
+  --chrome-bg: rgba(30, 30, 30, 0.7);
+  --chrome-blur: 20px;
+  --chrome-saturate: 180%;
+  --chrome-top-edge: rgba(255, 255, 255, 0.12);
+
+  /* 文字 */
+  --text-primary: #f5f5f7;
+  --text-secondary: rgba(235, 235, 245, 0.62);
+  --text-tertiary: rgba(235, 235, 245, 0.4);
+  --text-placeholder: rgba(235, 235, 245, 0.3);
+  --text-danger: #ff453a;
+
+  /* 边框 */
+  --border-subtle: rgba(255, 255, 255, 0.1);
+  --border-strong: rgba(255, 255, 255, 0.2);
+
+  /* 语义色（系统色） */
+  --accent: #0a84ff;
+  --accent-text: #ffffff;
+  --status-info: #0a84ff;
+  --status-success: #30d158;
+  --status-warning: #ff9f0a;
+  --status-danger: #ff453a;
+  --status-info-surface: rgba(10, 132, 255, 0.16);
+  --status-success-surface: rgba(48, 209, 88, 0.16);
+  --status-warning-surface: rgba(255, 159, 10, 0.16);
+  --status-danger-surface: rgba(255, 69, 58, 0.16);
+  /* 危险按钮上的文字色（红底上固定用白字，保证对比度） */
+  --status-danger-text: #ffffff;
+  /* 按钮交互叠加层：盖在按钮自己的底色之上，所以不管底色是主题色 / 透明 / 自绘都有反馈 */
+  --btn-hover-overlay: rgba(255, 255, 255, 0.08);
+  --btn-active-overlay: rgba(255, 255, 255, 0.16);
+
+  /* Agent 入口：多色图标（紫 → 粉 → 琥珀）+ 渐变描边，让入口在顶栏工具条里一眼能看到 */
+  --agent-grad-1: #8b5cff;
+  --agent-grad-2: #ff5ca8;
+  --agent-grad-3: #ffb020;
+  --agent-surface: rgba(139, 92, 255, 0.16);
+  --agent-border: rgba(255, 92, 168, 0.45);
+
+  /* 模态遮罩 */
+  --scrim: rgba(0, 0, 0, 0.5);
+  --shadow-modal: 0 24px 60px rgba(0, 0, 0, 0.45);
+
+  --selection: #0a84ff;
+  /* 画布网格 */
+  --canvas-grid: rgba(255, 255, 255, 0.1);
+  --canvas-node-bg: #2c2c2e;
+  --canvas-node-border: rgba(255, 255, 255, 0.14);
+  --canvas-edge: rgba(255, 255, 255, 0.32);
+  --canvas-selection: #ffffffe5;
+
+  /* 手绘编辑器：画布始终是深色（对标 ChatGPT 手绘），不受主题影响 */
+  --sketch-surface: #1c1c1e;
+  --sketch-toolbar: #2c2c2e;
+  --sketch-tool-active: #48484a;
+  --sketch-icon: #ffffff;
+  --sketch-icon-muted: rgba(255, 255, 255, 0.55);
+  --sketch-hairline: rgba(255, 255, 255, 0.12);
+  --sketch-selection: #0a84ff;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  --surface-app: #f5f5f7;
+  --surface-canvas: #e4e4e6;
+  --surface-raised: #ffffff;
+  --surface-control: #ececf0;
+  --surface-hover: rgba(0, 0, 0, 0.04);
+  --surface-selected: rgba(0, 122, 255, 0.12);
+  --background: #1c1c1e;
+
+  --chrome-bg: rgba(255, 255, 255, 0.7);
+  --chrome-blur: 20px;
+  --chrome-saturate: 180%;
+  --chrome-top-edge: rgba(255, 255, 255, 0.6);
+
+  --text-primary: #1d1d1f;
+  --text-secondary: rgba(60, 60, 67, 0.62);
+  --text-tertiary: rgba(60, 60, 67, 0.42);
+  --text-placeholder: rgba(60, 60, 67, 0.3);
+  --text-danger: #ff453a;
+
+  --border-subtle: rgba(0, 0, 0, 0.1);
+  --border-strong: rgba(0, 0, 0, 0.2);
+
+  --accent: #007aff;
+  --accent-text: #ffffff;
+  --status-info: #007aff;
+  --status-success: #34c759;
+  --status-warning: #ff9500;
+  --status-danger: #ff3b30;
+  --status-info-surface: rgba(0, 122, 255, 0.12);
+  --status-success-surface: rgba(52, 199, 89, 0.12);
+  --status-warning-surface: rgba(255, 149, 0, 0.12);
+  --status-danger-surface: rgba(255, 59, 48, 0.12);
+  --status-danger-text: #ffffff;
+  --btn-hover-overlay: rgba(0, 0, 0, 0.06);
+  --btn-active-overlay: rgba(0, 0, 0, 0.12);
+
+  /* Agent 入口：多色图标（浅色主题下把色相压深一点，保证对比度） */
+  --agent-grad-1: #7a4dff;
+  --agent-grad-2: #ff3d8f;
+  --agent-grad-3: #ff9f0a;
+  --agent-surface: rgba(122, 77, 255, 0.1);
+  --agent-border: rgba(255, 61, 143, 0.4);
+  --scrim: rgba(0, 0, 0, 0.35);
+  --shadow-modal: 0 24px 60px rgba(0, 0, 0, 0.2);
+
+  --selection: #007aff;
+  --canvas-grid: rgba(0, 0, 0, 0.08);
+  --canvas-node-bg: #ffffff;
+  --canvas-node-border: rgba(0, 0, 0, 0.14);
+  --canvas-edge: rgba(0, 0, 0, 0.34);
+  --canvas-selection: #ffffffe5;
+
+  /* 手绘编辑器：浅色主题下画布与工具条仍是深色，保证白色笔触可见 */
+  --sketch-surface: #1c1c1e;
+  --sketch-toolbar: #2c2c2e;
+  --sketch-tool-active: #48484a;
+  --sketch-icon: #ffffff;
+  --sketch-icon-muted: rgba(255, 255, 255, 0.55);
+  --sketch-hairline: rgba(255, 255, 255, 0.12);
+  --sketch-selection: #0a84ff;
+}
+
+/* ============================================================
+   HIG 字号档位（中文界面最小 12px）
+   ============================================================ */
+:root {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --fs-large-title: 34px;
+  --lh-large-title: 41px;
+  --fs-title-1: 28px;
+  --lh-title-1: 34px;
+  --fs-title-2: 22px;
+  --lh-title-2: 28px;
+  --fs-title-3: 20px;
+  --lh-title-3: 25px;
+  --fs-headline: 17px;
+  --lh-headline: 22px;
+  --fs-body: 17px;
+  --lh-body: 22px;
+  --fs-callout: 16px;
+  --lh-callout: 21px;
+  --fs-subhead: 15px;
+  --lh-subhead: 20px;
+  --fs-footnote: 13px;
+  --lh-footnote: 18px;
+  --fs-caption: 12px;
+  --lh-caption: 16px;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  /* 外壳（左侧栏 + 顶栏连成一体）与内容卡片 */
+  --shell-gap: 8px;
+  --shell-radius: 14px;
+
+  --hit-target: 44px;
+
+  /* 表单控件统一高度：按钮 / 下拉 / 输入框 / 按钮组全部同一档，不允许各写各的 */
+  --control-h: 32px;
+}
+
+/* ============================================================
+   表单控件统一高度
+   ============================================================ */
+
+/* 下拉与文本输入：高度、圆角、内边距、字号全部统一（原来靠 py-1 撑，各处不一致） */
+select,
+input[type="text"],
+input[type="number"],
+input[type="password"],
+input[type="search"],
+input[type="url"],
+input[type="email"],
+input[type="date"] {
+  height: var(--control-h);
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* 下拉框：去掉系统默认外观，自绘箭头，保证与按钮组同一视觉 */
+select {
+  appearance: none !important;
+  padding: 0 26px 0 10px !important;
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23fff' d='M6 9L1 4h10z'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 10px center !important;
+}
+
+/* ============================================================
+   Base
+   ============================================================ */
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: var(--fs-subhead);
+  line-height: var(--lh-subhead);
+  color: var(--text-primary);
+  background: var(--surface-app);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+/* 控件/导航层材质 */
+.chrome {
+  background: var(--chrome-bg);
+  backdrop-filter: blur(var(--chrome-blur)) saturate(var(--chrome-saturate));
+  -webkit-backdrop-filter: blur(var(--chrome-blur)) saturate(var(--chrome-saturate));
+  border-color: var(--border-subtle);
+}
+
+/* 画布（内容层）必须实色，不叠毛玻璃 */
+.canvas-surface {
+  background: var(--surface-canvas);
+}
+
+/* ============================================================
+   外壳布局（照 LibTV）：左侧栏 + 顶栏是同一块底色、中间不画分隔线；
+   内容层是一张圆角卡片，左沿贴左侧栏，上 / 右 / 下留缝 —— 左上角圆角露在外壳底色上
+   ============================================================ */
+.content-card {
+  background: var(--surface-canvas);
+  border-radius: var(--shell-radius);
+}
+
+/* 圆角裁切只作用在画布内容层（点阵 / 节点 / 连线 / 小地图 / 控件）：
+   参数面板、连线菜单、Agent 浮窗这些浮层不裁 —— 面板比视口高时本来就要伸到卡片外面去 */
+.canvas-surface .react-flow {
+  border-radius: var(--shell-radius);
+  overflow: hidden;
+}
+
+/* ============================================================
+   按钮：统一的交互反馈（hover / 按下 / 禁用）
+   ------------------------------------------------------------
+   - hover 用一层半透明叠加（`::after`）盖在按钮自己的底色上：
+     各处按钮底色写法不一（主题色 / 透明 / Tailwind hover:bg），叠加层不用改任何组件；
+   - 按下：pointer-down 即 scale(0.97)，不等松手（AGENTS.md §5.6）；
+   - 只过渡 transform，不过渡颜色（硬规则：只动画 transform / opacity）；
+   - 禁用态不响应 hover / 按下，光标变 not-allowed。
+   ============================================================ */
+/* 必须放进 `@layer base`：Tailwind v4 的工具类在 `@layer utilities` 里，
+   而**未分层样式优先级高于所有 layer** —— 写在层外会把按钮上的 `absolute` / `cursor-*` 等工具类盖掉。 */
+@layer base {
+  button {
+    position: relative;
+    cursor: pointer;
+    transition: transform 120ms cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  button::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: transparent;
+    pointer-events: none;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  @media (hover: hover) {
+    button:not(:disabled):hover::after {
+      background: var(--btn-hover-overlay);
+    }
+  }
+
+  button:not(:disabled):active::after {
+    background: var(--btn-active-overlay);
+  }
+
+  button:not(:disabled):active {
+    transform: scale(0.97);
+  }
+}
+
+/* 焦点环：功能性，非装饰 */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Agent 输入框：不要蓝色焦点环（全局 :focus-visible 会给 textarea 加 2px 蓝框），
+   只让容器描边变中性亮一点 */
+[data-role="chat-input-box"] :focus,
+[data-role="chat-input-box"] :focus-visible {
+  outline: none;
+}
+[data-role="chat-input-box"]:focus-within {
+  border-color: var(--border-strong);
+}
+
+/* 滚动条 */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ============================================================
+   React Flow 主题适配
+   ============================================================ */
+.react-flow__node {
+  cursor: default;
+  /* 拖动只改 transform：提前合成层，避免拖动时整层重绘（图片节点多时差别很大） */
+  will-change: transform;
+}
+.react-flow__handle {
+  width: 10px;
+  height: 10px;
+  background: var(--surface-control);
+  border: 1.5px solid var(--canvas-node-border);
+}
+.react-flow__handle:hover {
+  background: var(--accent);
+}
+.react-flow__edge-path {
+  stroke: var(--canvas-edge);
+  stroke-width: 1.5;
+}
+.react-flow__edge.selected .react-flow__edge-path {
+  stroke: var(--canvas-selection);
+}
+.react-flow__attribution {
+  display: none;
+}
+
+/* ============================================================
+   无障碍 media query（必备）
+   ============================================================ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .chrome {
+    background: var(--surface-app);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root,
+  [data-theme="dark"],
+  [data-theme="light"] {
+    --border-subtle: var(--border-strong);
+    --text-secondary: var(--text-primary);
+    --text-tertiary: var(--text-primary);
+  }
+}
+
+/* ============================================================
+   节点手柄：圆形「+」按钮，贴在节点左右外侧
+   ============================================================ */
+/* 手柄紧贴卡片边缘：中心压在卡片边上，一半外露（间距来自它的鼠标吸附，跟随）
+   React Flow 的 handle 默认以中心定位，所以偏移 = -宽高 / 2 */
+.react-flow__handle.studio-handle {
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  min-height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  pointer-events: all;
+  cursor: crosshair;
+}
+
+.react-flow__handle.studio-handle:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+/* ============================================================
+   生成中：点阵流光（参考 ChatGPT「正在创建图像」）
+   - 底层是暗点阵，上面叠一层亮色点阵，用 mask 扫过 → 亮点像波一样掠过，点的位置不动
+   - 不用底部进度条：进度是估出来的，不准
+   ============================================================ */
+
+.studio-gen-dots {
+  background-color: var(--surface-canvas);
+  background-image: radial-gradient(circle at center, var(--border-strong) 1.1px, transparent 1.6px);
+  background-size: 14px 14px;
+  background-position: center;
+}
+
+.studio-gen-dots-bright {
+  background-image: radial-gradient(circle at center, var(--accent) 1.7px, transparent 2.2px);
+  background-size: 14px 14px;
+  background-position: center;
+  -webkit-mask-image: linear-gradient(115deg, transparent 32%, #000 50%, transparent 68%);
+  mask-image: linear-gradient(115deg, transparent 32%, #000 50%, transparent 68%);
+  -webkit-mask-size: 300% 100%;
+  mask-size: 300% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  animation: studio-gen-sweep 2.6s linear infinite;
+}
+
+@keyframes studio-gen-sweep {
+  from {
+    -webkit-mask-position: 150% 0;
+    mask-position: 150% 0;
+  }
+  to {
+    -webkit-mask-position: -50% 0;
+    mask-position: -50% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-gen-dots-bright {
+    animation: none;
+    -webkit-mask-image: none;
+    mask-image: none;
+    opacity: 0.35;
+  }
+}

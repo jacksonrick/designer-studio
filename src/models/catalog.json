@@ -1,0 +1,1123 @@
+{
+  "version": 2,
+  "updatedAt": "2026-12-11",
+  "note": "内置默认 catalog（v2）。结构：云模型（供应商 → 图像 / 语言）+ 本地模型。供应商与模型列表由本软件内置维护，**用户不能新增供应商或模型**，只能在「设置 → 模型」里配置 baseUrl 与密钥；modelCode 与 defaultBaseUrl 按各供应商官方文档核对（2026-12），模型与价目变动极快，接入真实调用前必须复核。单价为内置参考价（人民币）：图像模型「元 / 张」，语言模型「元 / 百万输入 token」与「元 / 百万输出 token」，仅用于费用预估，不区分档位与缓存；features 为开放枚举，未知值按不支持处理。",
+  "providers": [
+    {
+      "id": "openai",
+      "displayName": "OpenAI",
+      "description": "GPT-Image 图像模型与 GPT-5 系列语言模型；可走代理",
+      "defaultBaseUrl": "https://api.openai.com/v1",
+      "consoleUrl": "https://platform.openai.com/api-keys",
+      "keyHint": "sk-...",
+      "llmApi": "openai-responses",
+      "imageApi": "openai-images"
+    },
+    {
+      "id": "google",
+      "displayName": "Google",
+      "description": "Gemini 语言模型与 Nano Banana 图像模型；可走代理",
+      "defaultBaseUrl": "https://generativelanguage.googleapis.com/v1beta",
+      "consoleUrl": "https://aistudio.google.com/apikey",
+      "keyHint": "AIza...",
+      "requiresProxy": true,
+      "authStyle": "google-api-key",
+      "llmApi": "google-generative-ai",
+      "imageApi": "gemini-image"
+    },
+    {
+      "id": "bytedance",
+      "displayName": "豆包",
+      "description": "豆包语言模型与 Seedream 图像模型",
+      "defaultBaseUrl": "https://ark.cn-beijing.volces.com/api/v3",
+      "consoleUrl": "https://console.volcengine.com/ark/region:cn-beijing/apikey",
+      "keyHint": "方舟 API Key",
+      "llmApi": "openai-responses",
+      "imageApi": "ark-images"
+    },
+    {
+      "id": "deepseek",
+      "displayName": "DeepSeek",
+      "description": "DeepSeek 语言模型；官方提供 OpenAI 兼容端点",
+      "defaultBaseUrl": "https://api.deepseek.com",
+      "consoleUrl": "https://platform.deepseek.com/api_keys",
+      "keyHint": "sk-...",
+      "llmApi": "openai-responses"
+    },
+    {
+      "id": "glm",
+      "displayName": "智谱GLM",
+      "description": "GLM 语言模型",
+      "defaultBaseUrl": "https://open.bigmodel.cn/api/paas/v4",
+      "consoleUrl": "https://open.bigmodel.cn/usercenter/apikeys",
+      "keyHint": "智谱 API Key",
+      "llmApi": "openai-completions"
+    }
+  ],
+  "imageModels": [
+    {
+      "id": "gpt-image-2.6-flare",
+      "kind": "cloud",
+      "providerId": "openai",
+      "modelCode": "gpt-image-2.6-flare",
+      "imageApi": "openai-images",
+      "displayName": "GPT-Image 2.6 Flare",
+      "description": "速度与版式优先，低画质约 6 秒出图；适合探索创意、批量变体",
+      "features": [
+        "text_to_image",
+        "image_to_image",
+        "multi_reference",
+        "inpaint_mask",
+        "markup_edit",
+        "instruction_edit",
+        "outpaint",
+        "text_replace",
+        "gif",
+        "svg",
+        "transparent_bg",
+        "high_res_output",
+        "text_render",
+        "character_consistency"
+      ],
+      "limits": {
+        "maxReferences": 16,
+        "gifFrames": [
+          2,
+          16
+        ],
+        "aspectRatios": [
+          "1:1",
+          "3:4",
+          "4:3",
+          "9:16",
+          "16:9"
+        ],
+        "sizeMode": "pixels",
+        "pixelRange": [
+          1048576,
+          8294400
+        ],
+        "aspectRange": [
+          0.3333,
+          3
+        ],
+        "maxEdge": 3840
+      },
+      "pricing": {
+        "unit": "per_image",
+        "estimateUsd": 0.15
+      },
+      "params": [
+        {
+          "key": "complexity",
+          "label": "规划复杂度",
+          "type": "enum",
+          "options": [
+            {
+              "label": "低（快、适合局部微调）",
+              "value": "low"
+            },
+            {
+              "label": "中（默认，适合生图）",
+              "value": "medium"
+            },
+            {
+              "label": "高（复杂版式，更慢）",
+              "value": "high"
+            }
+          ],
+          "default": "medium"
+        },
+        {
+          "key": "quality",
+          "label": "画质",
+          "type": "enum",
+          "options": [
+            {
+              "label": "低",
+              "value": "low"
+            },
+            {
+              "label": "中",
+              "value": "medium"
+            },
+            {
+              "label": "高",
+              "value": "high"
+            }
+          ],
+          "default": "medium"
+        },
+        {
+          "key": "frame_count",
+          "label": "帧数",
+          "type": "number",
+          "min": 2,
+          "max": 16,
+          "step": 1,
+          "default": 9,
+          "requiresFeature": "gif"
+        },
+        {
+          "key": "frame_duration_ms",
+          "label": "每帧时长 (ms)",
+          "type": "number",
+          "min": 20,
+          "max": 2000,
+          "step": 10,
+          "default": 200,
+          "requiresFeature": "gif"
+        },
+        {
+          "key": "frame_size",
+          "label": "帧尺寸（16 的倍数）",
+          "type": "string",
+          "default": "512x512",
+          "requiresFeature": "gif"
+        }
+      ],
+      "defaults": {
+        "complexity": "medium",
+        "quality": "medium"
+      }
+    },
+    {
+      "id": "gpt-image-2.6-sunburst",
+      "kind": "cloud",
+      "providerId": "openai",
+      "modelCode": "gpt-image-2.6-sunburst",
+      "imageApi": "openai-images",
+      "displayName": "GPT-Image 2.6 Sunburst",
+      "description": "画质与多轮编辑一致性优先；适合收口定稿",
+      "features": [
+        "text_to_image",
+        "image_to_image",
+        "multi_reference",
+        "inpaint_mask",
+        "markup_edit",
+        "instruction_edit",
+        "outpaint",
+        "text_replace",
+        "gif",
+        "svg",
+        "transparent_bg",
+        "high_res_output",
+        "text_render",
+        "character_consistency"
+      ],
+      "limits": {
+        "maxReferences": 16,
+        "gifFrames": [
+          2,
+          16
+        ],
+        "aspectRatios": [
+          "1:1",
+          "3:4",
+          "4:3",
+          "9:16",
+          "16:9"
+        ],
+        "sizeMode": "pixels",
+        "pixelRange": [
+          1048576,
+          8294400
+        ],
+        "aspectRange": [
+          0.3333,
+          3
+        ],
+        "maxEdge": 3840
+      },
+      "pricing": {
+        "unit": "per_image",
+        "estimateUsd": 0.22
+      },
+      "params": [
+        {
+          "key": "complexity",
+          "label": "规划复杂度",
+          "type": "enum",
+          "options": [
+            {
+              "label": "低（快、适合局部微调）",
+              "value": "low"
+            },
+            {
+              "label": "中（默认，适合生图）",
+              "value": "medium"
+            },
+            {
+              "label": "高（复杂版式，更慢）",
+              "value": "high"
+            }
+          ],
+          "default": "medium"
+        },
+        {
+          "key": "quality",
+          "label": "画质",
+          "type": "enum",
+          "options": [
+            {
+              "label": "低",
+              "value": "low"
+            },
+            {
+              "label": "中",
+              "value": "medium"
+            },
+            {
+              "label": "高",
+              "value": "high"
+            }
+          ],
+          "default": "high"
+        },
+        {
+          "key": "frame_count",
+          "label": "帧数",
+          "type": "number",
+          "min": 2,
+          "max": 16,
+          "step": 1,
+          "default": 9,
+          "requiresFeature": "gif"
+        },
+        {
+          "key": "frame_duration_ms",
+          "label": "每帧时长 (ms)",
+          "type": "number",
+          "min": 20,
+          "max": 2000,
+          "step": 10,
+          "default": 200,
+          "requiresFeature": "gif"
+        },
+        {
+          "key": "frame_size",
+          "label": "帧尺寸（16 的倍数）",
+          "type": "string",
+          "default": "512x512",
+          "requiresFeature": "gif"
+        }
+      ],
+      "defaults": {
+        "complexity": "medium",
+        "quality": "high"
+      }
+    },
+    {
+      "id": "gpt-image-2.5",
+      "kind": "cloud",
+      "providerId": "openai",
+      "modelCode": "gpt-image-2.5",
+      "imageApi": "openai-images",
+      "displayName": "GPT-Image 2.5",
+      "description": "上一代；大批量静态图更划算，但不支持 GIF / SVG / 标注层编辑",
+      "features": [
+        "text_to_image",
+        "image_to_image",
+        "multi_reference",
+        "inpaint_mask",
+        "instruction_edit",
+        "outpaint",
+        "text_replace",
+        "transparent_bg",
+        "high_res_output",
+        "text_render",
+        "character_consistency"
+      ],
+      "limits": {
+        "maxReferences": 16,
+        "aspectRatios": [
+          "1:1",
+          "3:4",
+          "4:3",
+          "9:16",
+          "16:9"
+        ],
+        "sizeMode": "standard"
+      },
+      "pricing": {
+        "unit": "per_image",
+        "estimateUsd": 0.04
+      },
+      "params": [
+        {
+          "key": "quality",
+          "label": "画质",
+          "type": "enum",
+          "options": [
+            {
+              "label": "低",
+              "value": "low"
+            },
+            {
+              "label": "中",
+              "value": "medium"
+            },
+            {
+              "label": "高",
+              "value": "high"
+            }
+          ],
+          "default": "medium"
+        }
+      ],
+      "defaults": {
+        "quality": "medium"
+      }
+    },
+    {
+      "id": "nano-banana-3",
+      "kind": "cloud",
+      "providerId": "google",
+      "modelCode": "gemini-nano-banana-3",
+      "imageApi": "gemini-image",
+      "displayName": "Nano Banana 3",
+      "description": "原生透明背景（RGBA）、图层拆分（1 张补全底图 + 3~5 个透明前景层）、分层可编辑 SVG、二值蒙版编辑；1K / 2K / 4K / 8K；新能力仅 v1beta 可用，国内需代理",
+      "features": [
+        "text_to_image",
+        "image_to_image",
+        "multi_reference",
+        "inpaint_mask",
+        "instruction_edit",
+        "text_replace",
+        "layer_decomposition",
+        "svg",
+        "transparent_bg",
+        "high_res_output",
+        "text_render",
+        "character_consistency"
+      ],
+      "limits": {
+        "maxReferences": 14,
+        "maxResolution": [
+          8192,
+          8192
+        ],
+        "aspectRatios": [
+          "1:1",
+          "3:2",
+          "2:3",
+          "3:4",
+          "4:3",
+          "4:5",
+          "5:4",
+          "1:4",
+          "4:1",
+          "1:8",
+          "8:1",
+          "9:16",
+          "16:9",
+          "21:9"
+        ],
+        "requiresProxy": true,
+        "sizeMode": "tier",
+        "layerLimits": [
+          1,
+          5
+        ],
+        "layerMaxImages": [
+          3,
+          6
+        ],
+        "layerSizeTiers": [
+          "1K",
+          "2K"
+        ],
+        "layerTextRecognition": false,
+        "layerCountByModel": true,
+        "svgSizeTiers": [
+          "1K",
+          "2K"
+        ],
+        "svgAcceptsInput": true,
+        "maskMaxEdge": 2048,
+        "requiresBeta": true
+      },
+      "pricing": {
+        "unit": "per_image",
+        "estimateUsd": 0.05
+      },
+      "params": [
+        {
+          "key": "resolution",
+          "label": "分辨率",
+          "type": "enum",
+          "options": [
+            {
+              "label": "1K",
+              "value": "1K"
+            },
+            {
+              "label": "2K",
+              "value": "2K"
+            },
+            {
+              "label": "4K",
+              "value": "4K"
+            },
+            {
+              "label": "8K",
+              "value": "8K"
+            }
+          ],
+          "default": "2K"
+        },
+        {
+          "key": "thinking_level",
+          "label": "思考强度",
+          "type": "enum",
+          "options": [
+            {
+              "label": "极低（最快）",
+              "value": "MINIMAL"
+            },
+            {
+              "label": "中（默认）",
+              "value": "MEDIUM"
+            },
+            {
+              "label": "高（排版 / 图层拆分更准）",
+              "value": "HIGH"
+            }
+          ],
+          "default": "MEDIUM"
+        }
+      ],
+      "defaults": {
+        "resolution": "2K",
+        "thinking_level": "MEDIUM"
+      }
+    },
+    {
+      "id": "nano-banana-2.1",
+      "kind": "cloud",
+      "providerId": "google",
+      "modelCode": "gemini-nano-banana-2.1",
+      "imageApi": "gemini-image",
+      "displayName": "Nano Banana 2.1",
+      "description": "指令式编辑与多语言文字渲染强；国内需代理",
+      "features": [
+        "text_to_image",
+        "image_to_image",
+        "multi_reference",
+        "inpaint_mask",
+        "instruction_edit",
+        "text_replace",
+        "high_res_output",
+        "text_render",
+        "character_consistency"
+      ],
+      "limits": {
+        "maxReferences": 14,
+        "maxResolution": [
+          4096,
+          4096
+        ],
+        "requiresProxy": true,
+        "sizeMode": "tier"
+      },
+      "pricing": {
+        "unit": "per_image",
+        "estimateUsd": 0.25
+      },
+      "params": [
+        {
+          "key": "resolution",
+          "label": "分辨率",
+          "type": "enum",
+          "options": [
+            {
+              "label": "1K",
+              "value": "1K"
+            },
+            {
+              "label": "2K",
+              "value": "2K"
+            },
+            {
+              "label": "4K",
+              "value": "4K"
+            }
+          ],
+          "default": "1K"
+        }
+      ],
+      "defaults": {
+        "resolution": "1K"
+      }
+    },
+    {
+      "id": "nano-banana-pro",
+      "kind": "cloud",
+      "providerId": "google",
+      "modelCode": "gemini-3-pro-image",
+      "imageApi": "gemini-image",
+      "displayName": "Nano Banana Pro",
+      "description": "Google 最高质量图像模型（Gemini 3 Pro Image）；复杂多轮编辑与版式更稳，思考档固定为 high",
+      "features": [
+        "text_to_image",
+        "image_to_image",
+        "multi_reference",
+        "instruction_edit",
+        "text_replace",
+        "high_res_output",
+        "text_render",
+        "character_consistency"
+      ],
+      "limits": {
+        "maxReferences": 14,
+        "maxResolution": [
+          4096,
+          4096
+        ],
+        "aspectRatios": [
+          "1:1",
+          "3:2",
+          "2:3",
+          "3:4",
+          "4:3",
+          "4:5",
+          "5:4",
+          "9:16",
+          "16:9",
+          "21:9"
+        ],
+        "requiresProxy": true,
+        "sizeMode": "tier"
+      },
+      "pricing": {
+        "unit": "per_image",
+        "estimateUsd": 0.95
+      },
+      "params": [
+        {
+          "key": "resolution",
+          "label": "分辨率",
+          "type": "enum",
+          "options": [
+            {
+              "label": "1K",
+              "value": "1K"
+            },
+            {
+              "label": "2K",
+              "value": "2K"
+            },
+            {
+              "label": "4K",
+              "value": "4K"
+            }
+          ],
+          "default": "2K"
+        }
+      ],
+      "defaults": {
+        "resolution": "2K"
+      }
+    },
+    {
+      "id": "seedream-5.5",
+      "kind": "cloud",
+      "providerId": "bytedance",
+      "modelCode": "doubao-seedream-5-5-261028",
+      "imageApi": "ark-images",
+      "displayName": "Seedream 5.5",
+      "description": "支持交互编辑（坐标 / 框选 / 箭头）、图层拆分（1 底图 + 最多 99 图层）、富文本 OCR 与原生 RGBA；不支持组图与流式",
+      "features": [
+        "text_to_image",
+        "image_to_image",
+        "multi_reference",
+        "markup_edit",
+        "interactive_edit",
+        "instruction_edit",
+        "text_replace",
+        "layer_decomposition",
+        "rich_text_ocr",
+        "transparent_bg",
+        "high_res_output",
+        "text_render",
+        "character_consistency"
+      ],
+      "limits": {
+        "maxReferences": 10,
+        "maxResolution": [
+          4096,
+          4096
+        ],
+        "aspectRatios": [
+          "1:1",
+          "3:4",
+          "4:3",
+          "9:16",
+          "16:9",
+          "3:2",
+          "2:3",
+          "21:9"
+        ],
+        "sizeMode": "pixels",
+        "pixelRange": [
+          921600,
+          8294400
+        ],
+        "aspectRange": [
+          0.0625,
+          16
+        ],
+        "layerLimits": [
+          1,
+          99
+        ],
+        "layerMaxImages": [
+          2,
+          100
+        ],
+        "layerSizeTiers": [
+          "auto",
+          "1K",
+          "1.5K",
+          "2K"
+        ],
+        "layerTextRecognition": true,
+        "interactiveEdit": true
+      },
+      "pricing": {
+        "unit": "per_image",
+        "estimateUsd": 0.28
+      },
+      "params": [
+        {
+          "key": "resolution",
+          "label": "分辨率",
+          "type": "enum",
+          "options": [
+            {
+              "label": "1K",
+              "value": "1K"
+            },
+            {
+              "label": "1.5K",
+              "value": "1.5K"
+            },
+            {
+              "label": "2K",
+              "value": "2K"
+            }
+          ],
+          "default": "2K"
+        }
+      ],
+      "defaults": {
+        "resolution": "2K"
+      }
+    },
+    {
+      "kind": "cloud",
+      "providerId": "bytedance",
+      "imageApi": "ark-images",
+      "builtin": true,
+      "enabled": true,
+      "pricing": {
+        "unit": "per_image",
+        "estimateUsd": 0.22
+      },
+      "id": "seedream-5.0-pro",
+      "modelCode": "doubao-seedream-5-0-pro-260628",
+      "displayName": "Seedream 5.0 Pro",
+      "description": "支持交互编辑与图层拆分（1 底图 + 最多 16 图层）；透明背景仅支持「单张带透明通道的 PNG 参考图」图生图",
+      "features": [
+        "text_to_image",
+        "image_to_image",
+        "multi_reference",
+        "markup_edit",
+        "interactive_edit",
+        "instruction_edit",
+        "text_replace",
+        "layer_decomposition",
+        "transparent_bg",
+        "high_res_output",
+        "text_render",
+        "character_consistency"
+      ],
+      "limits": {
+        "maxReferences": 10,
+        "maxResolution": [
+          4096,
+          4096
+        ],
+        "aspectRatios": [
+          "1:1",
+          "3:4",
+          "4:3",
+          "9:16",
+          "16:9",
+          "3:2",
+          "2:3",
+          "21:9"
+        ],
+        "sizeMode": "pixels",
+        "pixelRange": [
+          921600,
+          4624220
+        ],
+        "aspectRange": [
+          0.0625,
+          16
+        ],
+        "layerLimits": [
+          1,
+          16
+        ],
+        "layerSizeTiers": [
+          "auto",
+          "1K",
+          "1.5K",
+          "2K"
+        ],
+        "layerTextRecognition": false,
+        "interactiveEdit": true
+      },
+      "params": [
+        {
+          "key": "resolution",
+          "label": "分辨率",
+          "type": "enum",
+          "options": [
+            {
+              "label": "1K",
+              "value": "1K"
+            },
+            {
+              "label": "1.5K",
+              "value": "1.5K"
+            },
+            {
+              "label": "2K",
+              "value": "2K"
+            }
+          ],
+          "default": "2K"
+        }
+      ],
+      "defaults": {
+        "resolution": "2K"
+      }
+    },
+    {
+      "kind": "cloud",
+      "providerId": "bytedance",
+      "imageApi": "ark-images",
+      "builtin": true,
+      "enabled": true,
+      "pricing": {
+        "unit": "per_image",
+        "estimateUsd": 0.22
+      },
+      "id": "seedream-5.0-flash",
+      "modelCode": "doubao-seedream-5-0-flash-260915",
+      "displayName": "Seedream 5.0 Flash",
+      "description": "5.0 的快速版本：交互编辑与图层拆分（1 底图 + 最多 16 图层）；透明背景仅支持单张透明 PNG 参考图",
+      "features": [
+        "text_to_image",
+        "image_to_image",
+        "multi_reference",
+        "markup_edit",
+        "interactive_edit",
+        "instruction_edit",
+        "text_replace",
+        "layer_decomposition",
+        "transparent_bg",
+        "high_res_output",
+        "text_render",
+        "character_consistency"
+      ],
+      "limits": {
+        "maxReferences": 10,
+        "maxResolution": [
+          4096,
+          4096
+        ],
+        "aspectRatios": [
+          "1:1",
+          "3:4",
+          "4:3",
+          "9:16",
+          "16:9",
+          "3:2",
+          "2:3",
+          "21:9"
+        ],
+        "sizeMode": "pixels",
+        "pixelRange": [
+          921600,
+          4624220
+        ],
+        "aspectRange": [
+          0.0625,
+          16
+        ],
+        "layerLimits": [
+          1,
+          16
+        ],
+        "layerSizeTiers": [
+          "auto",
+          "1K",
+          "1.5K",
+          "2K"
+        ],
+        "layerTextRecognition": false,
+        "interactiveEdit": true
+      },
+      "params": [
+        {
+          "key": "resolution",
+          "label": "分辨率",
+          "type": "enum",
+          "options": [
+            {
+              "label": "1K",
+              "value": "1K"
+            },
+            {
+              "label": "1.5K",
+              "value": "1.5K"
+            },
+            {
+              "label": "2K",
+              "value": "2K"
+            }
+          ],
+          "default": "2K"
+        }
+      ],
+      "defaults": {
+        "resolution": "2K"
+      }
+    }
+  ],
+  "llmModels": [
+    {
+      "id": "llm-gpt-6.2",
+      "kind": "cloud",
+      "providerId": "openai",
+      "modelCode": "gpt-6.2-sol",
+      "api": "openai-responses",
+      "displayName": "GPT-6.2-sol",
+      "description": "OpenAI 旗舰；Agent 主循环首选（Responses API + 工具调用）",
+      "supportsToolCalling": true,
+      "supportsVision": true,
+      "contextWindow": 1000000,
+      "pricing": {
+        "unit": "per_token",
+        "input": 1,
+        "output": 5
+      }
+    },
+    {
+      "id": "llm-gemini-4-neon",
+      "kind": "cloud",
+      "providerId": "google",
+      "modelCode": "gemini-4-neon",
+      "api": "google-generative-ai",
+      "displayName": "Gemini 4 Neon",
+      "description": "Gemini 4 系列的 Agent 主力档；国内需代理",
+      "supportsToolCalling": true,
+      "supportsVision": true,
+      "contextWindow": 1048576,
+      "pricing": {
+        "unit": "per_token",
+        "input": 1.5,
+        "output": 7.5
+      }
+    },
+    {
+      "id": "llm-doubao-seed-2-1-pro",
+      "kind": "cloud",
+      "providerId": "bytedance",
+      "modelCode": "doubao-seed-2-1-pro-260915",
+      "api": "openai-responses",
+      "displayName": "豆包 Seed 2.1 Pro",
+      "description": "火山方舟推荐档；支持 Responses / Chat / Messages 三种协议",
+      "supportsToolCalling": true,
+      "supportsVision": true,
+      "contextWindow": 1024000,
+      "pricing": {
+        "unit": "per_token",
+        "input": 3,
+        "output": 12
+      }
+    },
+    {
+      "id": "llm-deepseek-flash",
+      "kind": "cloud",
+      "providerId": "deepseek",
+      "modelCode": "deepseek-flash",
+      "api": "openai-responses",
+      "displayName": "DeepSeek V4.1 Flash",
+      "description": "官方模型名为 deepseek-flash（V4.1-Flash-1017）；支持工具调用、视觉与 Responses API",
+      "supportsToolCalling": true,
+      "supportsVision": true,
+      "contextWindow": 1048576,
+      "pricing": {
+        "unit": "per_token",
+        "input": 1,
+        "output": 2
+      }
+    },
+    {
+      "id": "llm-deepseek-v4-pro",
+      "kind": "cloud",
+      "providerId": "deepseek",
+      "modelCode": "deepseek-v4-pro",
+      "api": "openai-responses",
+      "displayName": "DeepSeek V4 Pro",
+      "description": "复杂推理与长链路任务；不支持视觉输入",
+      "supportsToolCalling": true,
+      "supportsVision": false,
+      "contextWindow": 1048576,
+      "pricing": {
+        "unit": "per_token",
+        "input": 4.5,
+        "output": 9
+      }
+    },
+    {
+      "id": "llm-glm-5.3-flash",
+      "kind": "cloud",
+      "providerId": "glm",
+      "modelCode": "glm-5.3-flash",
+      "api": "openai-completions",
+      "displayName": "GLM-5.3 Flash",
+      "description": "智谱普惠多模态档；走 OpenAI Chat Completions 协议（Responses 协议需换 baseUrl 为 /api/v1）",
+      "supportsToolCalling": true,
+      "supportsVision": true,
+      "contextWindow": 1000000,
+      "pricing": {
+        "unit": "per_token",
+        "input": 1,
+        "output": 2
+      }
+    }
+  ],
+  "localModels": [
+    {
+      "id": "local-lama",
+      "kind": "local",
+      "providerId": "local",
+      "modelCode": "local-lama",
+      "displayName": "LaMa（本地）",
+      "description": "智能消除 / 改文字擦除；毫秒级，素材不出本机",
+      "features": [
+        "inpaint_mask",
+        "local"
+      ],
+      "limits": {},
+      "pricing": {
+        "unit": "free"
+      },
+      "params": [],
+      "defaults": {},
+      "localVariants": [
+        "macos-arm64-fp16",
+        "macos-x64-cpu",
+        "windows-x64-directml",
+        "linux-x64-cpu"
+      ]
+    },
+    {
+      "id": "local-realesrgan",
+      "kind": "local",
+      "providerId": "local",
+      "modelCode": "local-realesrgan",
+      "displayName": "Real-ESRGAN（本地）",
+      "description": "高清化 2× / 4×；高清化能力的唯一实现，不走云模型",
+      "features": [
+        "upscale",
+        "local"
+      ],
+      "limits": {},
+      "pricing": {
+        "unit": "free"
+      },
+      "params": [
+        {
+          "key": "scale",
+          "label": "放大倍数",
+          "type": "enum",
+          "options": [
+            {
+              "label": "2×",
+              "value": "2"
+            },
+            {
+              "label": "4×",
+              "value": "4"
+            }
+          ],
+          "default": "2"
+        }
+      ],
+      "defaults": {
+        "scale": "2"
+      },
+      "localVariants": [
+        "macos-arm64-fp16",
+        "macos-x64-cpu",
+        "windows-x64-directml",
+        "linux-x64-cpu"
+      ]
+    },
+    {
+      "id": "local-birefnet",
+      "kind": "local",
+      "providerId": "local",
+      "modelCode": "local-birefnet",
+      "displayName": "BiRefNet（本地）",
+      "description": "抠图；一键主体分割",
+      "features": [
+        "matting",
+        "local"
+      ],
+      "limits": {},
+      "pricing": {
+        "unit": "free"
+      },
+      "params": [],
+      "defaults": {},
+      "localVariants": [
+        "macos-arm64-fp16",
+        "macos-x64-cpu",
+        "windows-x64-directml",
+        "linux-x64-cpu"
+      ]
+    },
+    {
+      "id": "local-ocr",
+      "kind": "local",
+      "providerId": "local",
+      "modelCode": "local-ocr",
+      "displayName": "OCR（本地）",
+      "description": "文字区域检测与识别；支撑「改文字」轨道 B",
+      "features": [
+        "ocr",
+        "local"
+      ],
+      "limits": {},
+      "pricing": {
+        "unit": "free"
+      },
+      "params": [],
+      "defaults": {},
+      "localVariants": [
+        "macos-arm64-fp16",
+        "macos-x64-cpu",
+        "windows-x64-directml",
+        "linux-x64-cpu"
+      ]
+    }
+  ]
+}

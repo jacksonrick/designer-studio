@@ -1,0 +1,57 @@
+[package]
+name = "studio"
+version = "0.1.0"
+description = "设计师本地 AI 视觉工作台"
+authors = ["Studio"]
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/jacksonrick/designer-studio"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+# The `_lib` suffix may seem redundant but it is necessary
+# to make the lib name unique and wouldn't conflict with the bin name.
+# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+name = "studio_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+aes-gcm = "0.11.1"
+rand = "0.10.4"
+base64 = "0.23.1"
+tokio = { version = "1.54.1", features = ["time"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "socks", "multipart", "system-proxy"] }
+blake3 = "1.8.9"
+# 迭代 15 起引入：纯本地图像处理（格式转换 / 压缩 / 缩放 / 裁剪 / 旋转 / 色彩 / 水印）。
+# 只开 png / jpeg / webp / gif —— avif / heic 需要系统库（dav1d / libheif），刻意不引入。
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "rayon"] }
+# 迭代 16 起引入：ONNX Runtime（本地 AI：LaMa 消除 / Real-ESRGAN 超分 / BiRefNet 抠图 / PP-OCR 文字检测识别）。
+# 走 download-binaries（构建期拉官方预编译 ONNX Runtime），默认 CPU EP；不引 CUDA / CoreML / DirectML，
+# 保持「纯本地、无系统依赖」。模型文件按需下载到数据目录，不进仓库。
+ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "download-binaries", "tls-native", "copy-dylibs"] }
+sha2 = "0.10"
+# 技能包文件化：skill.yaml 解析（0.9 已标记 deprecated 但功能完整，暂不引入替代品）
+serde_yaml = "0.9"
+
+# 迭代 02 起引入：rusqlite（bundled，自带 SQLite 源码，不依赖系统库）、aes-gcm、rand。
+# 迭代 04 起引入：reqwest（rustls，不依赖系统 OpenSSL；含 socks 代理与 multipart）、base64、tokio。
+# 仍刻意未引入：ort / image / blake3 / gif —— 对应实现落地时再加。
+
+# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "macros", "time"] }
