@@ -221,8 +221,8 @@ check("方舟请求体", () => {
     { role: "reference", mime: "image/png", bytes: new Uint8Array([1, 2, 3]) },
     { role: "reference", mime: "image/jpeg", bytes: new Uint8Array([4, 5]) },
   ];
-  const body = buildArkBody(ctxOf(model("seedream-4.0"), "融合两张图", { size: "1:1" }, inputs));
-  assert.equal(body.model, "doubao-seedream-4-0-260415");
+  const body = buildArkBody(ctxOf(model("seedream-5.5"), "融合两张图", { size: "1:1" }, inputs));
+  assert.equal(body.model, "doubao-seedream-5-5-261028");
   assert.equal(body.size, "2K");
   assert.equal(body.response_format, "b64_json");
   assert.equal(body.watermark, false);
@@ -233,7 +233,7 @@ check("方舟请求体", () => {
   assert.ok(urls[1]?.startsWith("data:image/jpeg;base64,"));
 
   const single = buildArkBody(
-    ctxOf(model("seedream-4.0"), "图生图", { size: "1:1" }, [inputs[0] as ImageInput]),
+    ctxOf(model("seedream-5.5"), "图生图", { size: "1:1" }, [inputs[0] as ImageInput]),
   );
   assert.equal(typeof single.image, "string", "单张参考图应为字符串");
 });
@@ -501,7 +501,7 @@ check("本地前置校验", () => {
   assert.ok(gifWithMask.errors.some((e) => e.includes("不支持局部重绘")));
 
   // 不支持 GIF 的模型
-  const noGif = preflight(model("seedream-4.0"), "灯笼", { output_format: "gif" }, []);
+  const noGif = preflight(model("seedream-5.5"), "灯笼", { output_format: "gif" }, []);
   assert.equal(noGif.ok, false);
 
   // 标注层：尺寸必须与首图一致 + 提示词追加「去除标注圈」
@@ -550,7 +550,7 @@ check("本地前置校验", () => {
   assert.equal(maskOkSize.ok, true, maskOkSize.errors.join("；"));
 
   // 参考图数量上限
-  const tooManyRefs = preflight(model("seedream-4.0"), "融合", {}, Array.from({ length: 20 }, () => ({
+  const tooManyRefs = preflight(model("seedream-5.5"), "融合", {}, Array.from({ length: 20 }, () => ({
     role: "reference" as const,
     mime: "image/png",
     bytes: fakePng(64, 64, 6),
@@ -684,13 +684,18 @@ check("输出尺寸像素优先与范围校验", () => {
 check("背景归一化", () => {
   const flare = model("gpt-image-2.6-flare");
   const seedream = model("seedream-5.5");
-  const seedream40 = model("seedream-4.0");
+  // 5.x 全系都有 transparent_bg，这里克隆一份去掉该能力，专门验证「无能力时被拦」
+  const noTransparent = {
+    ...seedream,
+    id: "seedream-no-transparent",
+    features: seedream.features.filter((f) => f !== "transparent_bg"),
+  };
   const banana = model("nano-banana-2.1");
 
   assert.equal(preflight(flare, "猫", { size: "1:1", background: "transparent" }, []).ok, true);
   assert.equal(preflight(seedream, "猫", { size: "1:1", background: "transparent" }, []).ok, true);
 
-  const noFeature = preflight(seedream40, "猫", { size: "1:1", background: "transparent" }, []);
+  const noFeature = preflight(noTransparent, "猫", { size: "1:1", background: "transparent" }, []);
   assert.equal(noFeature.ok, false);
   assert.ok(noFeature.errors.some((e) => e.includes("不支持透明背景")));
 
@@ -707,8 +712,8 @@ check("背景归一化", () => {
 check("图层拆分", () => {
   const s55 = model("seedream-5.5");
   const s50 = model("seedream-5.0-pro");
-  const s40 = model("seedream-4.0");
   const flare = model("gpt-image-2.6-flare");
+  const noLayer = model("gpt-image-2.5");
   const src = { role: "source" as const, mime: "image/png", bytes: fakePng(1024, 1024, 6) };
 
   // 请求体：开关 + 配置；size 只能是档位；不能带 background
@@ -763,14 +768,14 @@ check("图层拆分", () => {
   const gif = preflight(s55, "", { layer_decomposition: "true", output_format: "gif" }, [src]);
   assert.equal(gif.ok, false);
 
-  // 能力门控：5.0 不支持 OCR；4.0 与 OpenAI 不支持图层拆分
+  // 能力门控：5.0 不支持 OCR；OpenAI 系不支持图层拆分
   const ocr50 = preflight(s50, "", { layer_decomposition: "true", layer_text_recognition: "true" }, [src]);
   assert.equal(ocr50.ok, false);
   assert.ok(ocr50.errors.some((e) => e.includes("不支持富文本 OCR")));
 
-  const on40 = preflight(s40, "", { layer_decomposition: "true" }, [src]);
-  assert.equal(on40.ok, false);
-  assert.ok(on40.errors.some((e) => e.includes("不支持图层拆分")));
+  const onNoLayer = preflight(noLayer, "", { layer_decomposition: "true" }, [src]);
+  assert.equal(onNoLayer.ok, false);
+  assert.ok(onNoLayer.errors.some((e) => e.includes("不支持图层拆分")));
 
   const onOpenai = preflight(flare, "", { layer_decomposition: "true" }, [src]);
   assert.equal(onOpenai.ok, false);

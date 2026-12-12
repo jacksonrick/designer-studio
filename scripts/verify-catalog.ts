@@ -49,7 +49,7 @@ const parsed = parseCatalog(JSON.stringify(BUNDLED_CATALOG));
 check("内置 catalog 解析通过", () => {
   assert.equal(parsed.ok, true, parsed.errors.join("；"));
   assert.equal(parsed.catalog?.providers.length, 5);
-  assert.equal(parsed.catalog?.imageModels.length, 10);
+  assert.equal(parsed.catalog?.imageModels.length, 9);
   assert.equal(parsed.catalog?.llmModels.length, 6);
   assert.equal(parsed.catalog?.localModels.length, 4);
 });
@@ -57,13 +57,13 @@ check("内置 catalog 解析通过", () => {
 /* 2. 默认合并 */
 setCurrentCatalog(mergeCatalog(BUNDLED_CATALOG, EMPTY_USER_LAYER));
 check("默认生效视图", () => {
-  assert.equal(listImageModels().length, 14, "10 云图像 + 4 本地");
+  assert.equal(listImageModels().length, 13, "9 云图像 + 4 本地");
   assert.equal(listLlmModels().length, 6);
   assert.equal(getProvider("openai")?.baseUrl, "https://api.openai.com/v1");
   assert.equal(getImageModel("seedream-5.5")?.modelCode, "doubao-seedream-5-5-261028");
   assert.equal(getImageModel("seedream-5.0-pro")?.modelCode, "doubao-seedream-5-0-pro-260628");
   assert.equal(getImageModel("seedream-5.0-flash")?.modelCode, "doubao-seedream-5-0-flash-260915");
-  assert.equal(getImageModel("seedream-4.0")?.modelCode, "doubao-seedream-4-0-260415");
+  assert.equal(getImageModel("seedream-4.0"), undefined, "4.0 已从内置 catalog 下线");
   assert.equal(getImageModel("seedream-4.5"), undefined, "4.5 不是官方型号");
   assert.equal(getImageModel("nano-banana-2.1")?.modelCode, "gemini-nano-banana-2.1");
   assert.equal(getImageModel("nano-banana-3")?.modelCode, "gemini-nano-banana-3");
@@ -210,7 +210,7 @@ check("历史自定义项被清掉", () => {
   assert.equal(eff.providers.some((p) => p.id === "relay"), false);
   assert.equal(eff.llmModels.some((m) => m.id === "custom-relay-deepseek"), false);
   assert.equal(eff.imageModels.some((m) => m.id === "custom-relay-image"), false);
-  assert.equal(eff.imageModels.length, 10);
+  assert.equal(eff.imageModels.length, 9);
   assert.equal(eff.llmModels.length, 6);
 
   // 历史覆盖字段（modelCode / 协议 / 启用）也不再生效
@@ -337,8 +337,7 @@ check("features 门控", () => {
   const flare = getImageModel("gpt-image-2.6-flare");
   const s55 = getImageModel("seedream-5.5");
   const s50 = getImageModel("seedream-5.0-pro");
-  const s40 = getImageModel("seedream-4.0");
-  if (!flare || !s55 || !s50 || !s40) throw new Error("缺少内置模型");
+  if (!flare || !s55 || !s50) throw new Error("缺少内置模型");
   assert.equal(evaluate(flare, { allOf: ["gif"] }).ok, true);
   assert.equal(evaluate(s55, { allOf: ["gif"] }).ok, false);
   assert.equal(
@@ -348,18 +347,16 @@ check("features 门控", () => {
     true,
   );
 
-  // 图层拆分：5.5 / 5.0 支持，4.0 与 OpenAI 系不支持
+  // 图层拆分：5.5 / 5.0 支持，OpenAI 系不支持
   assert.equal(evaluate(s55, { allOf: ["layer_decomposition"] }).ok, true);
   assert.equal(evaluate(s50, { allOf: ["layer_decomposition"] }).ok, true);
-  assert.equal(evaluate(s40, { allOf: ["layer_decomposition"] }).ok, false);
   assert.equal(evaluate(flare, { allOf: ["layer_decomposition"] }).ok, false);
 
   // 富文本 OCR 只有 5.5
   assert.equal(evaluate(s55, { allOf: ["rich_text_ocr"] }).ok, true);
   assert.equal(evaluate(s50, { allOf: ["rich_text_ocr"] }).ok, false);
 
-  // 组图只有 4.0
-  assert.equal(evaluate(s40, { allOf: ["sequential"] }).ok, true);
+  // 4.0 下线后，内置 catalog 里已没有支持组图（sequential）的模型
   assert.equal(evaluate(s55, { allOf: ["sequential"] }).ok, false);
   assert.equal(evaluate(s50, { allOf: ["sequential"] }).ok, false);
 
@@ -415,8 +412,8 @@ check("内置参考单价", () => {
     assert.ok(hasPrice(m.pricing?.output), `语言模型 ${m.id} 缺少输出单价`);
   }
   const gpt = eff.llmModels.find((m) => m.id === "llm-gpt-6.2");
-  assert.equal(gpt?.pricing?.input, 36);
-  assert.equal(gpt?.pricing?.output, 213);
+  assert.equal(gpt?.pricing?.input, 1);
+  assert.equal(gpt?.pricing?.output, 5);
 
   // 历史用户单价已被清掉：内置参考价不被覆盖
   const afterLegacy = mergeCatalog(BUNDLED_CATALOG, legacyParsed.layer);
@@ -427,7 +424,7 @@ check("内置参考单价", () => {
   );
   assert.equal(
     afterLegacy.llmModels.find((m) => m.id === "llm-deepseek-flash")?.pricing?.input,
-    1.1,
+    1,
   );
 
   // 预估函数：本地模型恒为 0，未内置单价为 0；语言模型按输入 / 输出分别计
