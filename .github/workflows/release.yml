@@ -115,19 +115,31 @@ jobs:
           workspaces: src-tauri -> target
           key: ${{ matrix.target }}
 
-      - name: 打包
-        run: pnpm tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+      - name: 注入签名环境（未配置证书就完全不设置）
+        shell: bash
         env:
-          # macOS 签名 / 公证（未配置时为空 → 不签名）
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          # Windows 签名（未配置时为空 → 不签名）
           WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          # 注意：空字符串也算「已设置」——Tauri 见到 APPLE_CERTIFICATE 就会去导入证书，
+          # 空 base64 必然失败，所以没配证书时必须让这些变量根本不存在。
+          for key in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY \
+                     APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID \
+                     WINDOWS_CERTIFICATE WINDOWS_CERTIFICATE_PASSWORD; do
+            value="${!key}"
+            if [ -n "$value" ]; then
+              echo "$key=$value" >> "$GITHUB_ENV"
+            fi
+          done
+
+      - name: 打包
+        run: pnpm tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
 
       - name: 收集安装包
         uses: actions/upload-artifact@v4
