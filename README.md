@@ -187,7 +187,7 @@ git push origin v0.1.0
 | 任务 | Runner | 产物 |
 | --- | --- | --- |
 | `macos-arm64` | `macos-latest` | `.dmg`（Apple Silicon） |
-| `macos-x64` | `macos-13` | `.dmg`（Intel） |
+| `macos-x64` | `macos-15-intel` | `.dmg`（Intel） |
 | `windows-x64` | `windows-latest` | `.exe`（NSIS）+ `.msi` |
 
 也可以手动触发：Actions → **Release** → Run workflow（只产出 artifacts，不发 Release）。
