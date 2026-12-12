@@ -135,6 +135,20 @@ jobs:
             fi
           done
 
+      # onnxruntime 的静态库引用了 compiler-rt 的 ___isPlatformVersionAtLeast，
+      # 用 CLT 的 clang 链接（并把 libclang_rt.osx.a 显式带上）才能解析到这个符号。
+      - name: macOS 链接器改用 CLT
+        if: startsWith(matrix.name, 'macos')
+        shell: bash
+        run: |
+          CLT=/Library/Developer/CommandLineTools
+          [ -x "$CLT/usr/bin/clang" ] || exit 0
+          RT=$(ls "$CLT"/usr/lib/clang/*/lib/darwin/libclang_rt.osx.a 2>/dev/null | head -1)
+          FLAGS="-C linker=$CLT/usr/bin/clang"
+          [ -n "$RT" ] && FLAGS="$FLAGS -C link-arg=$RT"
+          echo "RUSTFLAGS=$FLAGS" >> "$GITHUB_ENV"
+          echo "linker=$CLT/usr/bin/clang rt=${RT:-none}"
+
       - name: 打包
         shell: bash
         run: |
