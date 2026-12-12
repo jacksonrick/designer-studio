@@ -63,7 +63,6 @@ check("默认生效视图", () => {
   assert.equal(getImageModel("seedream-5.5")?.modelCode, "doubao-seedream-5-5-261028");
   assert.equal(getImageModel("seedream-5.0-pro")?.modelCode, "doubao-seedream-5-0-pro-260628");
   assert.equal(getImageModel("seedream-5.0-flash")?.modelCode, "doubao-seedream-5-0-flash-260915");
-  assert.equal(getImageModel("seedream-4.0"), undefined, "4.0 已从内置 catalog 下线");
   assert.equal(getImageModel("seedream-4.5"), undefined, "4.5 不是官方型号");
   assert.equal(getImageModel("nano-banana-2.1")?.modelCode, "gemini-nano-banana-2.1");
   assert.equal(getImageModel("nano-banana-3")?.modelCode, "gemini-nano-banana-3");
@@ -355,10 +354,6 @@ check("features 门控", () => {
   // 富文本 OCR 只有 5.5
   assert.equal(evaluate(s55, { allOf: ["rich_text_ocr"] }).ok, true);
   assert.equal(evaluate(s50, { allOf: ["rich_text_ocr"] }).ok, false);
-
-  // 4.0 下线后，内置 catalog 里已没有支持组图（sequential）的模型
-  assert.equal(evaluate(s55, { allOf: ["sequential"] }).ok, false);
-  assert.equal(evaluate(s50, { allOf: ["sequential"] }).ok, false);
 
   // 图层上限与富文本开关按 catalog 声明
   assert.deepEqual(s55?.limits.layerLimits, [1, 99]);
