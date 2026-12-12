@@ -1,6 +1,8 @@
 # 提交 / PR 校验：前端类型 + 纯逻辑验证脚本 + 前端构建 + Rust 编译与单测
 #
-# 只跑「不需要打包」的检查，跨平台问题靠 release.yml 的三平台构建兜底。
+# 前端放 Linux（快、便宜）；Rust 放 macOS 原生 —— 本项目只支持 macOS / Windows，
+# Linux 上 Tauri 的系统依赖与平台相关代码都不保证能编过，不能拿它当 Rust 的替身。
+# Windows 的真实打包由 release.yml 覆盖。
 name: CI
 
 on:
@@ -14,18 +16,12 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # ort 走 download-binaries：构建期要联网拉官方预编译 ONNX Runtime（CPU EP）
   CARGO_TERM_COLOR: always
 
 jobs:
-  check:
-    name: 校验（${{ matrix.os }}）
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # Linux 足够覆盖前端 / 纯逻辑脚本 / Rust 编译；macOS 与 Windows 的真实打包见 release.yml
-        os: [ubuntu-latest]
+  web:
+    name: 前端校验
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -55,19 +51,14 @@ jobs:
       - name: 前端构建
         run: pnpm build
 
+  rust:
+    name: Rust 编译与单测（macOS）
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
       - name: 安装 Rust
         uses: dtolnay/rust-toolchain@stable
-
-      - name: 安装 Tauri 系统依赖（Linux）
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            libssl-dev \
-            libxdo-dev \
-            patchelf
 
       - name: 缓存 Rust 产物
         uses: swatinem/rust-cache@v2
