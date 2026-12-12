@@ -84,11 +84,6 @@ jobs:
             target: aarch64-apple-darwin
             arch: aarch64
             bundles: app
-          - name: macos-x64
-            os: macos-15-intel # Intel runner（macos-13 已于 2025-12-04 退役）
-            target: x86_64-apple-darwin
-            arch: x64
-            bundles: app
           - name: windows-x64
             os: windows-latest
             target: x86_64-pc-windows-msvc

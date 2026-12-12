@@ -6,10 +6,9 @@
 [![React](https://img.shields.io/badge/React-19-61DAFB.svg)](https://react.dev)
 [![Release](https://img.shields.io/github/v/release/jacksonrick/designer-studio?include_prereleases)](https://github.com/jacksonrick/designer-studio/releases)
 
-一个**纯本地运行**的设计工作台：左边是无限画布，右边是会停下来提问的 Agent。
-素材不出本机，模型用你自己的 API Key（BYOK），本地算法零边际成本，每一步生成都可追溯到来源。
+一个**本地运行**的设计工作台，使用无限画布。
 
-> 当前版本 `0.1.0`，仅提供 **macOS / Windows** 安装包，Linux 暂未打包。
+> 当前版本 `0.1.0`，仅提供 **macOS / Windows** 安装包。
 
 ## 界面
 
@@ -19,13 +18,6 @@
 | **我的项目** | **在线模型：多供应商 + 能力标签** |
 | ![项目](docs/screenshots/projects.png) | ![模型](docs/screenshots/models.png) |
 
-## 为什么是「本地」
-
-- **素材不出本机**：作品、原图、图层、蒙版、密钥都在本地，只有你主动调用的云模型请求会联网。
-- **BYOK**：不代管额度、不做中转，OpenAI / Google / 豆包 / DeepSeek / 智谱 GLM 都能接，baseURL 可换成中转。
-- **零边际成本**：消除、抠图、超分、OCR、格式转换、压缩、水印全部跑在本机 CPU 上。
-- **可复现**：每个结果节点记录来源图、提示词、模型与参数，历史可回看、可设回主图。
-
 ## 功能
 
 ### 无限画布
@@ -33,15 +25,13 @@
 - 一个项目就是一张画布：节点、连线、视口、对话一起持久化。
 - **每个图片节点只做一件事**：文生图，或由两侧 `+` 手柄拖出的任务节点（参考生图 / 局部编辑 / 圈注编辑 / 扩图 / 改文字 / GIF / 图层文字分离 / 智能消除 / 抠图 / 高清化 / 本地改文字）。
 - **连线即参数**：拖线即建立输入关系，节点面板只需填提示词 / 分辨率 / 比例 / 模型。
-- **再次生成 = 替换当前节点**，旧图进「历史」；一次多张时首张留在节点、其余落成独立节点。
-- 提示词节点可被引用，正文自动拼进下游提示词。
 - 拖动吸附对齐 + 参考线、撤销 / 重做、整理画布、小地图、触控板平移与捏合缩放。
 
 ### Agent
 
-- 浮在画布上的对话面板：`@` 引用画布节点（最多 10 个），模型只看被引用的内容，不读整张画布。
+- 对话面板：`@` 引用画布节点（最多 10 个），模型只看被引用的内容，不读整张画布。
 - **提示词与参数由模型写**，并做二次校验（工具、节点、参数字段都必须在白名单内）。
-- **技能包一次只出一张图**；缺信息先用一张卡问完，再给 **3 套视觉方向**让你选，最后按选定方向出图。
+- **技能包**；缺信息先用一张卡问完，再给 **3 套视觉方向**让你选，最后按选定方向出图。
 - 结果默认落新节点（紧跟被引用节点右侧），也可以就地替换被 `@` 的图。
 - 支持追问、上传 / 拖入图片、对话持久化与历史切换。
 
@@ -56,8 +46,6 @@
 | 产品场景图 | 产品外观零改动，按用途重搭商业级场景 / 样机 |
 | 系列风格图 | 锁定参考图视觉语言，批量出同风格系列 |
 | 品牌规范板 | 色卡带色号、字级带字号、构图带规则，一页可执行 |
-
-规范只进系统提示（管住「不能动的东西」），**画面描述由模型按行业重写**，不把版式写死。技能包也可在设置里自建 / 导入 / 导出。
 
 ### 图层与改文字
 
@@ -81,8 +69,7 @@
 
 | 平台 | 文件 | 说明 |
 | --- | --- | --- |
-| macOS（Apple Silicon） | `Designer Studio_*_aarch64.dmg` | macOS 11+ |
-| macOS（Intel） | `Designer Studio_*_x64.dmg` | macOS 11+ |
+| macOS（Apple Silicon） | `Designer Studio_*_aarch64.dmg` | macOS 13+（不支持 Intel Mac） |
 | Windows 10/11（x64） | `Designer Studio_*_x64-setup.exe` / `.msi` | 需要 WebView2，安装包会自动引导 |
 
 安装包**默认未签名**（项目未购买证书）：
@@ -170,35 +157,6 @@ pnpm tauri build  # 打本机安装包，产物在 src-tauri/target/release/bund
 ```
 
 更多细节：产品需求见 [docs/PRD.md](docs/PRD.md)，开发规范与交互硬规则见 [AGENTS.md](AGENTS.md)。
-
-## 发版（Release）
-
-发布流程已内置在 [`.github/workflows/release.yml`](.github/workflows/release.yml)：
-
-```bash
-# 1. 两处版本号保持一致（package.json / src-tauri/tauri.conf.json）
-# 2. 打 tag 并推送
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-打 tag 后自动执行：校验（类型检查 + 校验脚本 + 前端构建 + `cargo check`）→ 三路并行打包 → 创建 GitHub Release 并上传安装包。
-
-| 任务 | Runner | 产物 |
-| --- | --- | --- |
-| `macos-arm64` | `macos-latest` | `.dmg`（Apple Silicon） |
-| `macos-x64` | `macos-15-intel` | `.dmg`（Intel） |
-| `windows-x64` | `windows-latest` | `.exe`（NSIS）+ `.msi` |
-
-也可以手动触发：Actions → **Release** → Run workflow（只产出 artifacts，不发 Release）。
-
-可选签名（配好 Secrets 后 workflow 自动带上，不配则不签名）：
-
-| 平台 | Secrets |
-| --- | --- |
-| macOS 签名 | `APPLE_CERTIFICATE` · `APPLE_CERTIFICATE_PASSWORD` · `APPLE_SIGNING_IDENTITY` |
-| macOS 公证 | `APPLE_ID` · `APPLE_PASSWORD` · `APPLE_TEAM_ID` |
-| Windows 签名 | `WINDOWS_CERTIFICATE` · `WINDOWS_CERTIFICATE_PASSWORD` |
 
 ## 贡献
 
