@@ -206,7 +206,7 @@ export function MentionInput() {
           >
             {candidates.length === 0 && (
               <div className="px-2 py-2 text-[12px] leading-[16px]" style={{ color: "var(--text-tertiary)" }}>
-                画布上还没有可引用的节点：先生成或导入一张图
+                画布上还没有可引用的节点
               </div>
             )}
             {candidates.map((c, i) => (

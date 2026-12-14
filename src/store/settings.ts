@@ -9,13 +9,14 @@ import { create } from "zustand";
 import { SETTING_KEYS, saveSetting } from "../lib/ipc";
 import { isLocalModel } from "../models/catalog";
 
-export type NavKey = "projects" | "canvas" | "assets" | "toolbox" | "settings";
+export type NavKey = "projects" | "canvas" | "skills" | "assets" | "toolbox" | "settings";
 
 export type ThemeMode = "dark" | "light" | "system";
 
 export const NAV_ITEMS: { key: NavKey; label: string }[] = [
   { key: "projects", label: "我的项目" },
   { key: "canvas", label: "画布" },
+  { key: "skills", label: "技能" },
   { key: "assets", label: "素材库" },
   { key: "toolbox", label: "工具箱" },
   { key: "settings", label: "设置" },

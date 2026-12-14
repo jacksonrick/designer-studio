@@ -1,0 +1,5 @@
+id: product-detail
+name: 商品详情页
+category: 电子商务
+description: 商品资料 → 可切分的详情页版式：自上而下的信息节奏、每屏一个主张、图文比例克制
+trigger: [商品详情页, 详情页, 宝贝详情, 长图详情, 商详, 详情长图]

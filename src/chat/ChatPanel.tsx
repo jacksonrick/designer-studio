@@ -22,7 +22,7 @@ export function ChatPanel() {
   const busyLabel = useChatStore((s) => s.busyLabel);
   const answerAsk = useChatStore((s) => s.answerAsk);
   const skipAsk = useChatStore((s) => s.skipAsk);
-  const answerSlots = useChatStore((s) => s.answerSlots);
+  const answerFields = useChatStore((s) => s.answerFields);
   const newConversation = useChatStore((s) => s.newConversation);
   const setOpen = useChatStore((s) => s.setOpen);
 
@@ -187,7 +187,7 @@ export function ChatPanel() {
           <AskCard
             ask={ask}
             onAnswer={(v) => void answerAsk(v)}
-            onSubmitSlots={(values) => void answerSlots(values)}
+            onSubmitFields={(values) => void answerFields(values)}
             onSkip={() => void skipAsk()}
           />
         )}

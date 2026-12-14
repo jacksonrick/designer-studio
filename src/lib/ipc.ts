@@ -252,19 +252,27 @@ export interface ProjectDetail {
 export interface SkillMeta {
   id: string;
   name: string;
-  version: string;
   category: string;
   description: string;
   /** 解析后的完整声明（前端归一化成 SkillSpec） */
   spec: unknown;
   has_markdown: boolean;
   markdown_bytes: number;
+  has_preview: boolean;
+  preview_mime: string;
 }
 
 export interface SkillFile {
   id: string;
   yaml: string;
   markdown: string;
+  /** 预览图（base64）；老包 / 没有预览时为 null */
+  preview?: { mime: string; bytes_base64: string } | null;
+}
+
+export interface SkillPreviewFile {
+  mime: string;
+  bytes_base64: string;
 }
 
 /* ---------- 出网（Rust 侧统一发出，密钥只在 Rust 注入） ---------- */
@@ -563,8 +571,26 @@ export const ipc = {
   /* ---------- 技能包 ---------- */
   skillList: () => call<SkillMeta[]>("skill_list"),
   skillRead: (id: string) => call<SkillFile>("skill_read", { id }),
-  skillWrite: (id: string, yaml: string, markdown: string) =>
-    call<SkillMeta>("skill_write", { id, yaml, markdown }),
+  /**
+   * 写入技能包。`preview` 不传 = 保留现有预览图；`dropPreview = true` = 删除预览图。
+   */
+  skillWrite: (
+    id: string,
+    yaml: string,
+    markdown: string,
+    preview?: { bytesBase64: string; mime: string } | null,
+    dropPreview = false,
+  ) =>
+    call<SkillMeta>("skill_write", {
+      id,
+      yaml,
+      markdown,
+      previewBase64: preview?.bytesBase64 ?? null,
+      previewMime: preview?.mime ?? null,
+      dropPreview,
+    }),
+  /** 只读预览图（按需加载，列表只给 has_preview） */
+  skillPreview: (id: string) => call<SkillPreviewFile>("skill_preview", { id }),
   skillDelete: (id: string) => call<void>("skill_delete", { id }),
   /** 导出成单个 JSON 包 */
   skillExport: (id: string) => call<string>("skill_export", { id }),

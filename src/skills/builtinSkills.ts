@@ -1,7 +1,7 @@
 /**
  * 内置技能包（运行时注册表）。
  *
- * 数据来自仓库根目录 `skills/<id>/{skill.yaml, SKILL.md}`：`builtinPacks.ts` 解析后
+ * 数据来自仓库根目录 `skills/<id>/{skill.yaml, SKILL.md, preview.*}`：`builtinPacks.ts` 解析后
  * 通过 `setBuiltinPacks()` 注册进来，**启动只做一次**。
  *
  * 这里之所以不直接 import 文件原文：`pnpm verify:*` 用 `--module commonjs` 编译，
@@ -15,6 +15,8 @@ export interface BuiltinPack {
   spec: SkillSpec;
   /** `SKILL.md` 原文 */
   markdown: string;
+  /** 预览图地址（可选；没有走占位） */
+  previewUrl?: string;
 }
 
 let packs: BuiltinPack[] = [];
@@ -34,4 +36,8 @@ export function builtinSkillSpecs(): SkillSpec[] {
 
 export function builtinSkillMarkdown(id: string): string {
   return packs.find((p) => p.spec.id === id)?.markdown ?? "";
+}
+
+export function builtinSkillPreview(id: string): string | undefined {
+  return packs.find((p) => p.spec.id === id)?.previewUrl;
 }

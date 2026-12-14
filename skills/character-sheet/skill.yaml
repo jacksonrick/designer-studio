@@ -1,0 +1,5 @@
+id: character-sheet
+name: 角色设定板
+category: 创意风格
+description: 角色描述 → 一张能交给建模 / 画师的设定板：正侧背 + 表情 + 配色 + 道具一次说清
+trigger: [角色设定板, 角色设定, 人物设定, 设定集, 角色卡, character sheet]

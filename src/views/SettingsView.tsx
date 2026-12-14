@@ -5,13 +5,11 @@ import { GeneralSection } from "./settings/GeneralSection";
 import { OnlineModelsSection } from "./settings/OnlineModelsSection";
 import { LocalModelsSection } from "./settings/LocalModelsSection";
 import { ModelDefaultsSection } from "./settings/ModelDefaultsSection";
-import { SkillsSection } from "./settings/SkillsSection";
 
 type TabKey =
   | "online"
   | "defaults"
   | "credentials"
-  | "skills"
   | "local"
   | "usage"
   | "general";
@@ -20,7 +18,6 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: "online", label: "在线模型" },
   { key: "defaults", label: "默认模型" },
   { key: "credentials", label: "密钥" },
-  { key: "skills", label: "技能包" },
   { key: "local", label: "本地模型" },
   { key: "usage", label: "用量" },
   { key: "general", label: "通用" },
@@ -84,7 +81,6 @@ export function SettingsView() {
           {tab === "online" && <OnlineModelsSection />}
           {tab === "defaults" && <ModelDefaultsSection />}
           {tab === "credentials" && <CredentialsSection />}
-          {tab === "skills" && <SkillsSection />}
           {tab === "local" && <LocalModelsSection />}
           {tab === "usage" && <UsageSection />}
           {tab === "general" && <GeneralSection />}

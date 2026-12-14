@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { CanvasView } from "../canvas/CanvasView";
 import { CanvasToolbar } from "../canvas/CanvasToolbar";
 import { ProjectsView } from "../views/ProjectsView";
+import { SkillsView } from "../views/SkillsView";
 import { AssetsView } from "../views/AssetsView";
 import { ToolboxView } from "../views/ToolboxView";
 import { SettingsView } from "../views/SettingsView";
@@ -178,6 +179,7 @@ export function AppShell() {
           <div className="content-card relative h-full w-full">
             {activeNav === "projects" && <ProjectsView />}
             {activeNav === "canvas" && <CanvasView />}
+            {activeNav === "skills" && <SkillsView />}
             {activeNav === "assets" && <AssetsView />}
             {activeNav === "toolbox" && <ToolboxView />}
             {activeNav === "settings" && <SettingsView />}

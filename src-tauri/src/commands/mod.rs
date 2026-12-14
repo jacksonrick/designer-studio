@@ -977,8 +977,31 @@ pub fn skill_write(
     id: String,
     yaml: String,
     markdown: String,
+    preview_base64: Option<String>,
+    preview_mime: Option<String>,
+    drop_preview: Option<bool>,
 ) -> Result<skills::SkillMeta, String> {
-    skills::write(&skills_root(&app)?, id.trim(), &yaml, &markdown)
+    let preview = match (preview_base64, preview_mime) {
+        (Some(bytes_base64), Some(mime)) => Some(skills::SkillPreview {
+            mime,
+            bytes_base64,
+        }),
+        _ => None,
+    };
+    skills::write(
+        &skills_root(&app)?,
+        id.trim(),
+        &yaml,
+        &markdown,
+        preview.as_ref(),
+        drop_preview.unwrap_or(false),
+    )
+}
+
+/// 只读预览图（技能页 / 选择器按需拉取，列表里只给 has_preview）
+#[tauri::command]
+pub fn skill_preview(app: AppHandle, id: String) -> Result<skills::SkillPreview, String> {
+    skills::preview(&skills_root(&app)?, id.trim())
 }
 
 #[tauri::command]

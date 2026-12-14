@@ -12,7 +12,6 @@
  */
 
 import { proposeDirections, type SkillDirection } from "../agent/directions";
-import { planSlotQuestions, type SlotQuestion } from "../agent/slotInterview";
 import { create } from "zustand";
 import { registry } from "../providers";
 import { useProjectStore } from "./projects";
@@ -24,10 +23,11 @@ import {
   primarySkill,
   skillByTrigger,
   type AgentAction,
+  type AgentAsk,
+  type AgentAskField,
   type IntentDraft,
 } from "../agent/intent";
-import { defaultSlotValues, missingRequiredSlots } from "../agent/skillPrompt";
-import type { SkillSlot, SkillSpec, SlotValue } from "../providers/types";
+import type { SkillAnswers, SkillSpec } from "../providers/types";
 import { MAX_MENTIONS, sameMention, type Mention } from "../agent/mentions";
 import { DEFAULT_EFFORT, normalizeEffort, type EffortLevel } from "../models/reasoning";
 import { runJob } from "../canvas/runJob";
@@ -82,55 +82,41 @@ export interface AgentRun {
   elapsedMs: number;
 }
 
-/** 技能包补信息表单里的一个字段（2026-12-11 用户要求：一次全部填完再发送） */
-export interface AskField {
-  slotId: string;
-  label: string;
-  /** 控件类型，由槽位类型决定（select/size → 平铺按钮；multiselect → 多选按钮；boolean → 是 / 否） */
-  type: SkillSlot["type"];
-  options?: { label: string; value: string }[];
-  placeholder?: string;
-  hint?: string;
-}
+/** 技能补信息表单里的一个字段（2026-12-13：由模型理解需求后给出，不再由槽位推导） */
+export type AskField = AgentAskField;
 
 export interface Ask {
   id: string;
-  /** `direction` = 方案确认（三套视觉方向）；`slot` = 技能包缺信息（**一张卡问完所有缺项**） */
-  kind?: "ask" | "direction" | "slot";
-  /** 第几题（`slot` 用）：卡片标题显示「补充信息 2/3」 */
-  step?: { label: string; index: number; total: number };
-  /** `slot` 卡的所有字段；一次填完点一次「发送」 */
+  /** `direction` = 方案确认（三套视觉方向）；缺省 = 补充信息（一张卡问完所有缺项） */
+  kind?: "ask" | "direction";
+  /** 补充信息卡的标题（模型给的，缺省「补充信息」） */
+  title?: string;
+  /** 补充信息卡的字段；一次填完点一次「发送」 */
   fields?: AskField[];
   question: string;
   options: { label: string; value: string; hint?: string }[];
   allowFreeText: boolean;
-  /**
-   * 出这张追问卡时的上下文（2026-12-11 用户反馈：选完方案又弹技能包表单）。
-   * 用户选完**直接带着原技能槽位重新规划**，不再走 `send`（那条路会重新触发槽位表单）。
-   */
-  context?: { text: string; mentions: Mention[]; skillValues?: Record<string, SlotValue> };
+  /** 出这张卡时的上下文：用户提交后直接带着技能与答案继续，不再走 `send` */
+  context?: {
+    text: string;
+    mentions: Mention[];
+    skillId?: string | null;
+    answers?: SkillAnswers;
+    answerLabels?: Record<string, string>;
+  };
 }
 
-/**
- * 技能包「访谈」进行中：缺什么就问什么，一次一张卡（2026-12-11 用户要求替换掉结构化表单）。
- *
- * 图片槽不进队列：用户 `@` 的图在 `values` 里已经填好（`defaultSlotValues`），没有就按文生图走。
- */
-export interface SlotAskState {
+/** 当前对话正在用的技能 + 已经回收的答案（追问答复继续沿用，不重问一遍） */
+export interface ActiveSkill {
   skillId: string;
-  /** 触发这次访谈的原始需求与提及（最后一题答完原样带回方案确认） */
-  text: string;
-  mentions: Mention[];
-  values: Record<string, SlotValue>;
-  /** 还没问的问题（第一项 = 当前这张卡） */
-  queue: SlotQuestion[];
-  total: number;
+  answers: SkillAnswers;
+  labels: Record<string, string>;
 }
 
 const WELCOME: ChatMessage = {
   id: "welcome",
   role: "agent",
-  text: "直接说需求即可。输入 @ 引用画布上的节点，左下角「技能」按钮选技能包；提示词与参数我自己写，结果作为新节点紧跟被引用的图。",
+  text: "直接说需求即可。输入 @ 引用画布上的节点，左下角「技能」按钮选技能包。",
   ts: 0,
 };
 
@@ -158,10 +144,8 @@ export interface ChatState {
   runs: AgentRun[];
   ask: Ask | null;
   pending: PendingApproval | null;
-  /** 技能包访谈（有值时逐题问，问完进方案确认） */
-  slotAsk: SlotAskState | null;
-  /** 当前对话正在用的技能包 + 已填槽位（追问答复 / 「再亮一点」继续沿用，不重开表单） */
-  activeSkill: { skillId: string; values: Record<string, SlotValue> } | null;
+  /** 当前对话正在用的技能 + 已回收答案（追问答复 / 「再亮一点」继续沿用，不重开表单） */
+  activeSkill: ActiveSkill | null;
   /** 上一轮 Agent 产出的节点 id（对话记忆里可以直接引用，不必重新 @） */
   recentNodeIds: string[];
   busy: boolean;
@@ -187,10 +171,10 @@ export interface ChatState {
   setImageModelId: (id: string | null) => void;
   setOpen: (open: boolean) => void;
 
-  send: (text: string, slotValues?: Record<string, SlotValue>) => Promise<void>;
+  send: (text: string) => Promise<void>;
   answerAsk: (value: string) => Promise<void>;
-  /** 技能包补信息卡：一次提交所有字段（用户答案汇总成一条气泡） */
-  answerSlots: (values: Record<string, string | string[]>) => Promise<void>;
+  /** 补充信息卡：一次提交所有字段（答案汇总成一条气泡） */
+  answerFields: (answers: SkillAnswers) => Promise<void>;
   skipAsk: () => Promise<void>;
   approvePlan: () => Promise<void>;
   cancelPlan: () => void;
@@ -597,19 +581,20 @@ const TRANSIENT_RESET = {
 async function beginDirections(
   text: string,
   mentions: Mention[],
-  values: Record<string, SlotValue>,
   skill: SkillSpec,
+  answers: SkillAnswers,
+  labels: Record<string, string>,
 ): Promise<void> {
   const set = useChatStore.setState;
   const get = useChatStore.getState;
 
-  // 方案确认**不占一张执行卡**（2026-12-11 用户反馈「确认方案后消息是空的」）：
-  // 这段只是「想方向」，结果由下面的 AskCard 承载，过程用面板底部一行状态说明即可。
-  set({ busy: true, busyLabel: `正在按「${skill.name}」的规范想三套方向…` });
+  // 方案确认**不占一张执行卡**：过程用面板底部一行状态说明即可，结果由 AskCard 承载。
+  set({ busy: true, busyLabel: `正在读取「${skill.name}」…` });
 
   const result = await proposeDirections({
     skill,
-    values,
+    answers,
+    answerLabels: labels,
     text,
     effort: get().effort,
     llmModelId: effectiveLlmModelId(),
@@ -620,9 +605,9 @@ async function beginDirections(
     set({ busyLabel: null });
     pushMessage(
       "agent",
-      `这次没能给你三套方向（${result.error}），我直接按「${skill.name}」的规范出图。想先选方向，可以在对话左下角换一个语言模型再试。`,
+      `这次没能给你三套方向（${result.error}），我直接按「${skill.name}」的 SOP 出图。想先选方向，可以在对话左下角换一个语言模型再试。`,
     );
-    await runPlan(text, mentions, values);
+    await runPlan(text, mentions, { skillId: skill.id, answers, labels });
     return;
   }
 
@@ -639,69 +624,55 @@ async function beginDirections(
     ask: {
       id: newId("ask"),
       kind: "direction",
-      question: `「${skill.name}」三套方向，选一套我就按规范写终稿出图。`,
+      question: `「${skill.name}」三套方向，选一套我就按 SOP 写终稿出图。`,
       options,
       allowFreeText: true,
-      context: { text, mentions, skillValues: values },
+      context: { text, mentions, skillId: skill.id, answers, answerLabels: labels },
     },
   });
 }
 
-/**
- * 把访谈队列变成**一张卡**：所有缺项一次列出来，用户填完点一次「发送」。
- *
- * 2026-12-11 用户要求：「提问应该全部回答完成再一次发送，而不是一个问题一个消息气泡」。
- * 仍然由 LLM 决定问什么（不是首轮摊全量槽位表），只是把问答从「逐题」改成「一次填完」。
- */
-function askOfSlot(state: SlotAskState): Ask {
-  const skill = registry.getSkill(state.skillId) ?? null;
-  const fields: AskField[] = state.queue.map((q) => {
-    const slot = skill?.slots.find((s) => s.id === q.slotId);
-    const options =
-      q.options.length > 0
-        ? q.options.map((o) => ({ label: o, value: o }))
-        : (slot?.options ?? []).map((o) => ({ label: o.label, value: o.value }));
-    return {
-      slotId: q.slotId,
-      label: q.label,
-      type: slot?.type ?? "text",
-      options,
-      placeholder: slot?.placeholder,
-      hint: q.question,
-    };
-  });
+/** 模型给的 Ask → 前端卡片（一次问全，不再逐题排队） */
+function askOfFields(
+  ask: AgentAsk,
+  ctx: { text: string; mentions: Mention[]; skillId?: string | null; answers?: SkillAnswers; labels?: Record<string, string> },
+): Ask {
   return {
     id: newId("ask"),
-    kind: "slot",
-    question:
-      fields.length > 1
-        ? `「${skill?.name ?? "技能包"}」还差 ${fields.length} 项，填完一起出图（不确定的可以留空）。`
-        : `「${skill?.name ?? "技能包"}」还差 1 项，填完就按规范出图。`,
+    kind: "ask",
+    title: ask.title,
+    fields: ask.fields,
+    question: ask.title,
     options: [],
     allowFreeText: false,
-    fields,
-    context: { text: state.text, mentions: state.mentions, skillValues: state.values },
+    context: {
+      text: ctx.text,
+      mentions: ctx.mentions,
+      skillId: ctx.skillId ?? null,
+      answers: ctx.answers ?? {},
+      answerLabels: ctx.labels ?? labelsOfFields(ask.fields),
+    },
   };
 }
 
-/** 用户答的文本按槽位类型规整（数字槽不能留成字符串，否则出图参数失效） */
-function coerceSlotValue(skill: SkillSpec | null, slotId: string, value: string): SlotValue {
-  const slot = skill?.slots.find((x) => x.id === slotId);
-  const raw = value.trim();
-  if (slot?.type === "number" || slot?.type === "slider") {
-    const n = Number(raw.replace(/[^\d.\-]/g, ""));
-    return Number.isFinite(n) ? n : raw;
-  }
-  if (slot?.type === "multiselect") {
-    return raw.split(/[、,，/]/).map((x) => x.trim()).filter(Boolean);
-  }
-  return raw;
+function labelsOfFields(fields: AskField[]): Record<string, string> {
+  return Object.fromEntries(fields.map((f) => [f.id, f.label]));
+}
+
+/** 从追问 / 表单的上下文里还原「当前技能 + 已回收答案」 */
+function skillStateOf(ctx: Ask["context"] | undefined): ActiveSkill | null {
+  if (!ctx?.skillId) return null;
+  return {
+    skillId: ctx.skillId,
+    answers: ctx.answers ?? {},
+    labels: ctx.answerLabels ?? {},
+  };
 }
 
 async function runPlan(
   text: string,
   mentions: Mention[],
-  slotValues?: Record<string, SlotValue>,
+  skillState?: ActiveSkill | null,
   direction?: string,
 ): Promise<void> {
   const set = useChatStore.setState;
@@ -724,16 +695,18 @@ async function runPlan(
   }));
   const usedMentions = refMentions.length > 0 ? [...mentions, ...refMentions] : mentions;
 
-  // 技能包：图片槽还空着（这一轮没 @ 图）但延续上一轮 → 把产出图填进图片槽，
-  // 提示词里就不会再出现「本次没有提供图片」，也不会走文生图。
-  const planSkill = primarySkill(usedMentions);
-  const planValues =
-    planSkill && slotValues && refMentions.length > 0
-      ? defaultSlotValues(planSkill, refMentions.map((m) => m.id), slotValues)
-      : slotValues;
-  if (planSkill && planValues) {
-    set({ activeSkill: { skillId: planSkill.id, values: planValues } });
-  }
+  // 技能：提及里的优先；延续上一轮时沿用 activeSkill（含已回收答案）
+  const mentionedSkill = primarySkill(usedMentions);
+  const active = get().activeSkill;
+  const planSkill = mentionedSkill;
+  const planState: ActiveSkill | null = planSkill
+    ? {
+        skillId: planSkill.id,
+        answers: active?.skillId === planSkill.id ? active.answers : (skillState?.answers ?? {}),
+        labels: active?.skillId === planSkill.id ? active.labels : (skillState?.labels ?? {}),
+      }
+    : skillState ?? null;
+  if (planState) set({ activeSkill: planState });
 
   const runId = newId("run");
   const conversationId = currentConversationId();
@@ -774,7 +747,8 @@ async function runPlan(
     nodes: useCanvasStore.getState().nodes,
     history: conversationHistory(),
     recentNodeIds: get().recentNodeIds,
-    skillValues: planValues,
+    answers: planState?.answers ?? {},
+    answerLabels: planState?.labels ?? {},
     direction,
     effort: get().effort,
     llmModelId: effectiveLlmModelId(),
@@ -816,13 +790,13 @@ async function runPlan(
     set({
       busy: false,
       busyLabel: null,
-      ask: {
-        id: newId("ask"),
-        question: draft.ask.question,
-        options: draft.ask.options.map((o) => ({ label: o, value: o })),
-        allowFreeText: true,
-        context: { text, mentions, skillValues: slotValues },
-      },
+      ask: askOfFields(draft.ask, {
+        text,
+        mentions,
+        skillId: planState?.skillId ?? null,
+        answers: planState?.answers ?? {},
+        labels: planState?.labels ?? {},
+      }),
     });
     return;
   }
@@ -881,7 +855,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
   open: true,
   runs: [],
   ask: null,
-  slotAsk: null,
   busyLabel: null,
   pending: null,
   activeSkill: null,
@@ -940,134 +913,46 @@ export const useChatStore = create<ChatState>((set, get) => ({
     useProjectStore.getState().scheduleSave();
   },
 
-  send: async (text, slotValues) => {
+  send: async (text) => {
     const raw = text.trim();
     if (get().busy) return;
 
     const mentions = [...get().mentions];
-    // 只 @ 了技能包、没写需求也允许发送：拿技能包名字当需求（表单会补上其余信息）
+    // 只选了技能、没写需求也允许发送：拿技能名当需求（SOP 会兜住其余信息）
     if (!raw && !mentions.some((m) => m.kind === "skill")) return;
-    // 没 `@` 技能包、但说了触发词（如「电商主图」）→ 自动选中，等价于 `@` 了它
+    // 没选技能、但说了触发词（如「商品主图」）→ 自动选中，等价于选中了它
     let skill = primarySkill(mentions) ?? skillByTrigger(raw);
     const active = get().activeSkill;
-    // 延续上一轮（「再亮一点」「换成 9:16」）→ 继续用同一个技能包与已填槽位
+    // 延续上一轮（「再亮一点」「换成 9:16」）→ 继续用同一个技能与已回收答案
     if (!skill && active && get().recentNodeIds.length > 0 && looksLikeFollowUp(raw)) {
       skill = registry.getSkill(active.skillId) ?? null;
     }
     if (!raw && !skill) return;
-    // 没写需求时用技能包名字当需求（技能规范本身已经写死了画面规则）
     const trimmed = raw || skill!.name;
     if (skill && !mentions.some((m) => m.kind === "skill" && m.id === skill!.id)) {
       mentions.push({ kind: "skill", id: skill.id, label: skill.name });
     }
-    // 技能包槽位：@ 过图就自动填进图片槽；上一轮填过且这次没换图 → 直接沿用，不再出表单
-    const imageIds = mentions.filter((m) => m.kind === "node").map((m) => m.id);
-    const sameSkill = !!skill && active?.skillId === skill.id;
-    const reuse =
-      !slotValues &&
-      skill &&
-      sameSkill &&
-      imageIds.length === 0 &&
-      missingRequiredSlots(skill, active!.values).length === 0
-        ? active!.values
-        : undefined;
-    const values = slotValues ?? reuse;
 
     // 标题要在 push 之前算（判断「首条用户消息」才成立）
     ensureConversationTitle(trimmed);
     pushMessage("user", trimmed, { mentions });
     set({ mentions: [], mentionHint: null, busy: true, ask: null });
 
-    if (skill && skill.slots.length > 0 && !values) {
-      // 不再摆结构化表单（2026-12-11 用户要求）：先读规范、看还缺什么，缺什么就问什么
-      const base = defaultSlotValues(skill, imageIds, sameSkill ? active!.values : {}, {
-        replaceImages: imageIds.length > 0,
-      });
-      set({ busy: true, busyLabel: `正在读「${skill.name}」的规范，看还缺哪些信息…` });
-      const questions = await planSlotQuestions({
-        skill,
-        values: base,
-        text: trimmed,
-        effort: get().effort,
-        llmModelId: effectiveLlmModelId(),
-      });
-      if (questions.length === 0) {
-        set({ activeSkill: { skillId: skill.id, values: base } });
-        await beginDirections(trimmed, mentions, base, skill);
-        return;
-      }
-      const state: SlotAskState = {
-        skillId: skill.id,
-        text: trimmed,
-        mentions,
-        values: base,
-        queue: questions,
-        total: questions.length,
-      };
-      set({ busy: false, busyLabel: null, slotAsk: state, ask: askOfSlot(state) });
+    if (!skill) {
+      await runPlan(trimmed, mentions, null);
       return;
     }
 
-    await runPlan(trimmed, mentions, values);
-  },
-
-  answerAsk: async (value) => {
-    const ask = get().ask;
-    if (!ask || get().busy) return;
-
-    // 技能包补信息：现在是「一张卡填完再一次提交」（见 answerSlots）。
-    // 这里只兼容旧入口：把单值当成第一个字段的回答，仍然走一次性提交。
-    if (ask.kind === "slot") {
-      const first = ask.fields?.[0];
-      if (!first) {
-        set({ ask: null, slotAsk: null });
-        return;
-      }
-      await get().answerSlots({ [first.slotId]: value });
-      return;
-    }
-
-    set({ ask: null, mentions: [], mentionHint: null, busy: true });
-    // 追问的答复**并入原始需求重新规划**，技能槽位与 `@` 的资源都沿用 —— 不再走 `send`
-    const ctx = ask.context;
-    const lastUser = [...get().messages].reverse().find((m) => m.role === "user");
-    const base = ctx?.text ?? lastUser?.text ?? "";
-    const mentions = ctx?.mentions ?? lastUser?.mentions ?? [];
-    if (ask.kind === "direction") {
-      // 选中的方向也留一条气泡（只回显方向名，别把整段 treatment 刷屏）
-      const picked = ask.options.find((o) => o.value === value)?.label ?? value;
-      pushMessage("user", picked, { mentions: ctx?.mentions ?? [] });
-      // 选中的方向单独传给规划器（拼进规范基底），不再塞进需求文本
-      await runPlan(base, mentions, ctx?.skillValues, value);
-      return;
-    }
-    pushMessage("user", value, { mentions: ctx?.mentions ?? [] });
-    await runPlan(`${base}\n选择：${value}`, mentions, ctx?.skillValues);
-  },
-
-  answerSlots: async (answers) => {
-    const st = get().slotAsk;
-    const ask = get().ask;
-    const skill = st ? (registry.getSkill(st.skillId) ?? null) : null;
-    if (!st || !skill || !ask) {
-      set({ ask: null, slotAsk: null });
-      return;
-    }
-    const values = { ...st.values };
-    const lines: string[] = [];
-    for (const field of ask.fields ?? []) {
-      const raw = answers[field.slotId];
-      const text = Array.isArray(raw) ? raw.join("、") : String(raw ?? "").trim();
-      if (!text) continue;
-      values[field.slotId] = coerceSlotValue(skill, field.slotId, text);
-      lines.push(`${field.label}：${text}`);
-    }
-    // 全部答案汇总成**一条**气泡（用户要看得见自己填了什么，但不要一条一题刷屏）
-    pushMessage("user", lines.length > 0 ? lines.join("\n") : "（都留空了，按默认假设出图）");
-    set({ ask: null, slotAsk: null, mentions: [], mentionHint: null, busy: true });
-    set({ activeSkill: { skillId: skill.id, values } });
+    // 同一个技能继续用已回收的答案；换技能就清空（别把上一个技能的答案混进来）
+    const sameSkill = active?.skillId === skill.id;
+    const state: ActiveSkill = {
+      skillId: skill.id,
+      answers: sameSkill ? active!.answers : {},
+      labels: sameSkill ? active!.labels : {},
+    };
+    set({ activeSkill: state });
     try {
-      await beginDirections(st.text, st.mentions, values, skill);
+      await beginDirections(trimmed, mentions, skill, state.answers, state.labels);
     } catch (e) {
       set({ busy: false, busyLabel: null });
       pushMessage(
@@ -1077,21 +962,65 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
   },
 
-  skipAsk: async () => {
+  answerAsk: async (value) => {
     const ask = get().ask;
-    if (!ask || get().busy) return;
+    if (!ask || get().busy || ask.fields?.length) return;
 
-    // 访谈里跳过 = 剩下的都不答，按默认假设进方案确认
-    if (ask.kind === "slot") {
-      const st = get().slotAsk;
-      set({ ask: null, slotAsk: null, mentions: [], mentionHint: null });
-      if (!st) return;
-      const skill = registry.getSkill(st.skillId);
-      if (!skill) return;
-      pushMessage("user", "（跳过补充，按默认假设出图）");
-      set({ busy: true, activeSkill: { skillId: skill.id, values: st.values } });
+    set({ ask: null, mentions: [], mentionHint: null, busy: true });
+    // 追问的答复**并入原始需求重新规划**，技能与 `@` 的资源都沿用 —— 不再走 `send`
+    const ctx = ask.context;
+    const lastUser = [...get().messages].reverse().find((m) => m.role === "user");
+    const base = ctx?.text ?? lastUser?.text ?? "";
+    const mentions = ctx?.mentions ?? lastUser?.mentions ?? [];
+    const state = skillStateOf(ctx);
+    if (ask.kind === "direction") {
+      // 选中的方向也留一条气泡（只回显方向名，别把整段 treatment 刷屏）
+      const picked = ask.options.find((o) => o.value === value)?.label ?? value;
+      pushMessage("user", picked, { mentions });
+      await runPlan(base, mentions, state, value);
+      return;
+    }
+    pushMessage("user", value, { mentions });
+    await runPlan(`${base}\n选择：${value}`, mentions, state);
+  },
+
+  answerFields: async (input) => {
+    const ask = get().ask;
+    const fields = ask?.fields ?? [];
+    if (!ask || fields.length === 0) {
+      set({ ask: null });
+      return;
+    }
+    const ctx = ask.context;
+    const answers: SkillAnswers = { ...(ctx?.answers ?? {}) };
+    const labels: Record<string, string> = { ...(ctx?.answerLabels ?? {}) };
+    const lines: string[] = [];
+    for (const field of fields) {
+      const raw = input[field.id];
+      const text = Array.isArray(raw) ? raw.map((v) => v.trim()).filter(Boolean).join("、") : String(raw ?? "").trim();
+      labels[field.id] = field.label;
+      if (!text) {
+        delete answers[field.id];
+        continue;
+      }
+      answers[field.id] = Array.isArray(raw) ? raw : text;
+      lines.push(`${field.label}：${text}`);
+    }
+    // 全部答案汇总成**一条**气泡（用户要看得见自己填了什么，不要一条一题刷屏）
+    pushMessage("user", lines.length > 0 ? lines.join("\n") : "（都留空了，按默认假设出图）");
+    set({ ask: null, mentions: [], mentionHint: null, busy: true });
+
+    const state = skillStateOf(ctx);
+    if (state) {
+      const merged: ActiveSkill = { ...state, answers, labels };
+      set({ activeSkill: merged });
+      const skill = registry.getSkill(state.skillId);
+      if (!skill) {
+        await runPlan(ctx?.text ?? "", ctx?.mentions ?? [], merged);
+        return;
+      }
       try {
-        await beginDirections(st.text, st.mentions, st.values, skill);
+        await beginDirections(ctx?.text ?? "", ctx?.mentions ?? [], skill, answers, labels);
       } catch (e) {
         set({ busy: false, busyLabel: null });
         pushMessage(
@@ -1101,6 +1030,18 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }
       return;
     }
+    await runPlan(ctx?.text ?? "", ctx?.mentions ?? [], null);
+  },
+
+  skipAsk: async () => {
+    const ask = get().ask;
+    if (!ask || get().busy) return;
+
+    // 补充信息里跳过 = 都不答，按默认假设进方案确认（答案沿用已有 + 空）
+    if (ask.fields?.length) {
+      await get().answerFields({});
+      return;
+    }
 
     set({ ask: null, mentions: [], mentionHint: null, busy: true });
     const ctx = ask.context;
@@ -1108,7 +1049,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const base = ctx?.text ?? lastUser?.text ?? "";
     const mentions = ctx?.mentions ?? lastUser?.mentions ?? [];
     pushMessage("user", "（跳过补充，按你的默认假设继续）");
-    await runPlan(`${base}\n（未补充信息，按你的默认假设执行）`, mentions, ctx?.skillValues);
+    await runPlan(`${base}\n（未补充信息，按你的默认假设执行）`, mentions, skillStateOf(ctx));
   },
 
   approvePlan: async () => {

@@ -1,11 +1,11 @@
 /**
- * 内置技能包（仓库根目录 `skills/<id>/{skill.yaml, SKILL.md}`）。
+ * 内置技能包（仓库根目录 `skills/<id>/{skill.yaml, SKILL.md, preview.*}`）。
  *
- * 为什么不是 TS 常量：技能包是**内容**，不是代码 —— 一个目录一个包，改规范不用改 TS，
+ * 为什么不是 TS 常量：技能包是**内容**，不是代码 —— 一个目录一个包，改 SOP 不用改 TS，
  * 用户也能把自己的包按同样结构放进数据目录（`~/.design-studio/skills/`）。
  *
- * 加载时机：**软件启动一次**（`bootstrapProviders` 之前）。Vite 用 `import.meta.glob`
- * 把文件原文打进包里（eager），这里只做 YAML → SkillSpec 的解析。
+ * 加载时机：**软件启动一次**。Vite 用 `import.meta.glob` 把文件原文打进包里（eager），
+ * 这里只做 YAML → SkillSpec 的解析；预览图用 `?url` 拿到静态地址（没有就是 undefined，卡片走占位）。
  * `pnpm verify:*` 用 `--module commonjs` 编译，`import.meta` 不可用 —— 所以
  * **这个文件不许被 verify 脚本间接 import**（脚本自己用 fs 读同一批文件再 `setBuiltinPacks`）。
  */
@@ -18,12 +18,15 @@ export interface SkillPack {
   spec: SkillSpec;
   /** `SKILL.md` 原文（进 Agent 系统提示） */
   markdown: string;
+  /** 预览图地址（内置包由 Vite 静态托管；没有就不显示，卡片走占位底） */
+  previewUrl?: string;
 }
 
 /** id → 文件原文 */
 export interface PackFiles {
   yaml: Record<string, string>;
   markdown: Record<string, string>;
+  preview?: Record<string, string>;
 }
 
 const yamlFiles = import.meta.glob("../../skills/*/skill.yaml", {
@@ -38,6 +41,12 @@ const markdownFiles = import.meta.glob("../../skills/*/SKILL.md", {
   eager: true,
 }) as Record<string, string>;
 
+const previewFiles = import.meta.glob("../../skills/*/preview.{webp,png,jpg,jpeg}", {
+  query: "?url",
+  import: "default",
+  eager: true,
+}) as Record<string, string>;
+
 function idOf(path: string): string {
   const parts = path.split("/");
   return parts[parts.length - 2] ?? "";
@@ -47,9 +56,11 @@ function idOf(path: string): string {
 export function builtinPackFiles(): PackFiles {
   const yaml: Record<string, string> = {};
   const markdown: Record<string, string> = {};
+  const preview: Record<string, string> = {};
   for (const [path, text] of Object.entries(yamlFiles)) yaml[idOf(path)] = text;
   for (const [path, text] of Object.entries(markdownFiles)) markdown[idOf(path)] = text;
-  return { yaml, markdown };
+  for (const [path, url] of Object.entries(previewFiles)) preview[idOf(path)] = url;
+  return { yaml, markdown, preview };
 }
 
 /**
@@ -67,24 +78,15 @@ export function parsePacks(files: PackFiles): { packs: SkillPack[]; errors: stri
         continue;
       }
       if (spec.id !== id) errors.push(`${id}：目录名与 id「${spec.id}」不一致，已按 id 归类`);
-      packs.push({ spec, markdown: files.markdown[id] ?? "" });
+      packs.push({
+        spec,
+        markdown: files.markdown[id] ?? "",
+        previewUrl: files.preview?.[id],
+      });
     } catch (e) {
       errors.push(`${id}：${e instanceof Error ? e.message : String(e)}`);
     }
   }
-  // 固定展示顺序（技能包列表、@ 候选都按这个来）：常见场景在前，
-  // 不按字母排 —— 目录名是英文，排出来用户找不到「电商主图」。
-  const ORDER = [
-    "taobao-main-image",
-    "product-scene-mockup",
-    "marketing-key-visual",
-    "brand-identity-board",
-    "style-transfer-series",
-  ];
-  const rank = (id: string) => {
-    const at = ORDER.indexOf(id);
-    return at < 0 ? ORDER.length : at;
-  };
-  packs.sort((a, b) => rank(a.spec.id) - rank(b.spec.id) || a.spec.id.localeCompare(b.spec.id));
+  packs.sort((a, b) => a.spec.category.localeCompare(b.spec.category, "zh") || a.spec.id.localeCompare(b.spec.id));
   return { packs, errors };
 }

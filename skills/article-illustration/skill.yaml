@@ -1,0 +1,5 @@
+id: article-illustration
+name: 文章配图
+category: 社交媒体
+description: 文章观点 / 段落 → 编辑级配图：概念可视、风格统一、默认不加字
+trigger: [文章配图, 配图, 插图, 编辑配图, 内容配图, 公众号配图]

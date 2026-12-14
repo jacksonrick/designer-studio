@@ -1,0 +1,5 @@
+id: official-cover
+name: 公众号封面
+category: 社交媒体
+description: 文章标题 → 小尺寸也读得清的封面：标题是主角、图做情绪底、首图与次图可同源
+trigger: [公众号封面, 封面图, 文章封面, 首图, 次图, 推文封面]

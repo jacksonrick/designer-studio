@@ -96,6 +96,7 @@ pub fn run() {
             commands::skill_list,
             commands::skill_read,
             commands::skill_write,
+            commands::skill_preview,
             commands::skill_delete,
             commands::skill_export,
             commands::skill_import,

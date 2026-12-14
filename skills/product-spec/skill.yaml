@@ -1,0 +1,5 @@
+id: product-spec
+name: 规格说明图
+category: 电子商务
+description: 商品规格数据 → 一张看得懂的参数说明图：尺寸标注清楚、单位统一、选型建议不猜
+trigger: [规格说明图, 规格图, 参数图, 尺寸图, 选型图, 规格参数]

@@ -1,0 +1,5 @@
+id: character-three-view
+name: 角色三视图
+category: 创意风格
+description: 角色 → 正交三视图（正 / 侧 / 背）：比例严格一致、线稿干净、可直接做建模参考
+trigger: [角色三视图, 三视图, 正交视图, 角色转面图, 建模参考图, 角色turnaround]

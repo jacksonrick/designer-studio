@@ -19,8 +19,6 @@ import type {
   ProviderKind,
   SkillProvider,
   SkillSpec,
-  SlotValidationResult,
-  SlotValue,
   ToolProvider,
   ToolSpec,
 } from "./types";
@@ -162,29 +160,6 @@ export class ProviderRegistry {
     return this.resolveModelsFor(tool.requires);
   }
 
-  /**
-   * 技能包提交校验 = Provider 的结构校验 + 跨 Provider 的模型能力校验。
-   * 这是唯一允许把两者组合起来的地方。
-   */
-  validateSkillSubmission(
-    skillId: string,
-    values: Record<string, SlotValue>,
-  ): SlotValidationResult {
-    const skill = this.getSkill(skillId);
-    const provider = this.findSkillProvider(skillId);
-    if (!skill || !provider) {
-      return {
-        ok: false,
-        issues: [{ slotId: "-", message: `未知技能包：${skillId}` }],
-        values: {},
-      };
-    }
-
-    const base = provider.validateSlots(skill, values);
-    const issues = [...base.issues];
-
-    return { ok: issues.length === 0, issues, values: base.values };
-  }
 }
 
 /** 应用级单例注册表 */

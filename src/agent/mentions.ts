@@ -81,7 +81,7 @@ export function mentionCandidates(nodes: StudioNode[], query: string): MentionCa
 
   if (terms.length === 0) return out;
   return out.filter((c) => {
-    const hay = `${c.label} ${c.hint}`.toLowerCase();
+    const hay = c.label.toLowerCase();
     return terms.every((t) => hay.includes(t));
   });
 }

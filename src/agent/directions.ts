@@ -11,8 +11,9 @@
 
 import { registry } from "../providers/registry";
 import { pickLlmModel } from "./intent";
-import { composeSkillPrompt } from "./skillPrompt";
-import type { SkillSpec, SlotValue } from "../providers/types";
+import { skillMarkdownOf } from "../skills/userSkills";
+import { answersBlock } from "./standards";
+import type { SkillAnswers, SkillSpec } from "../providers/types";
 import type { EffortLevel } from "../models/reasoning";
 
 export interface SkillDirection {
@@ -26,7 +27,8 @@ export interface SkillDirection {
 
 export interface DirectionInput {
   skill: SkillSpec;
-  values: Record<string, SlotValue>;
+  answers?: SkillAnswers;
+  answerLabels?: Record<string, string>;
   text: string;
   effort: EffortLevel;
   llmModelId?: string | null;
@@ -132,11 +134,13 @@ export async function proposeDirections(input: DirectionInput): Promise<Directio
   }
   const label = model.displayName || model.modelCode;
 
-  const base = composeSkillPrompt(input.skill, input.values, input.text);
+  const sop = skillMarkdownOf(input.skill.id).trim();
+  const answers = answersBlock(input.answers ?? {}, input.answerLabels ?? {});
   const userPrompt = [
-    `技能包：${input.skill.name}`,
-    base ? `规范（必须遵守）：\n${base}` : "",
-    `用户需求：${input.text || "（没有额外文字，按技能包默认意图）"}`,
+    `技能：${input.skill.name}（${input.skill.category}）`,
+    sop ? `SOP（必须遵守）：\n${sop}` : "",
+    answers ? `本次输入：\n${answers}` : "",
+    `用户需求：${input.text || "（没有额外文字，按技能默认意图）"}`,
     "请给出 3 套差异明显的视觉方向。",
   ]
     .filter(Boolean)

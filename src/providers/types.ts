@@ -198,83 +198,29 @@ export interface ToolProvider extends ProviderBase {
    SkillProvider
    ============================================================ */
 
-export type SlotType =
-  | "image"
-  | "images"
-  | "text"
-  | "longtext"
-  | "select"
-  | "multiselect"
-  | "number"
-  | "slider"
-  | "size"
-  | "color"
-  | "boolean"
-  | "brand_kit"
-  | "model";
-
-export interface SkillSlot {
-  id: string;
-  label: string;
-  type: SlotType;
-  required: boolean;
-  /** 一句话说明（提问卡里 label 后的 ⓘ） */
-  hint?: string;
-  /** 例子：访谈时拼进问句「（例如：可可夹心饼干）」，也用于兜底题目 */
-  placeholder?: string;
-  /** 单选 / 多选的选项（访谈直接渲染成平铺按钮） */
-  options?: { label: string; value: string }[];
-  /** 默认值（没问到的槽位就用它；select / size 只取一个值） */
-  default?: unknown;
-  /** 数字 / 滑杆范围与步长 */
-  min?: number;
-  max?: number;
-  step?: number;
-  /** type = images：最多几张 */
-  maxCount?: number;
-}
-
+/**
+ * 技能包声明：**只有 5 个字段**（2026-12-13 用户要求，别再加回来）。
+ *
+ * 内容（SOP / 标准参数 / 工具用法 / 追问指引 / 禁止）全部写在 `SKILL.md` 里，
+ * 由系统提示注入；不再有 `slots` / `promptSpec` / `negative`，也不再有 `{{占位符}}`。
+ */
 export interface SkillSpec {
   id: string;
   name: string;
-  /** 只用于展示分组（`@` 列表的副标题），不参与逻辑 */
+  /** 分类：电子商务 / 品牌视觉 / 社交媒体 / 创意风格 / 其它 */
   category: string;
   description: string;
-  /** 触发词：用户说这些话就归到这个技能包（Agent 用来匹配意图，不必每次 `@`） */
-  trigger?: string[];
-  /**
-   * 提示词规范（Markdown，八段式：交付物与尺寸 / 身份真值 / 需求理解 / 场景构图 / 光影材质 / 配色色号 / 画面文字 / 禁止）。
-   * 这是技能包里**唯一必填的内容字段** —— Agent 以它为骨架写提示词，而不是每轮自由发挥。
-   */
-  promptSpec?: string;
-  /** 负面清单（唯一一份「不许」列表，与 promptSpec 的禁止段一起注入） */
-  negative?: string[];
-  /** 输入槽位：只在 Agent 逐题访谈时用到（缺什么问什么、答案填进规范） */
-  slots: SkillSlot[];
+  /** 触发词：用户说这些话就归到这个技能包（不必每次在输入框里选中） */
+  trigger: string[];
 }
 
-export type SlotValue = string | number | boolean | string[] | null;
-
-export interface SlotIssue {
-  slotId: string;
-  message: string;
-}
-
-export interface SlotValidationResult {
-  ok: boolean;
-  issues: SlotIssue[];
-  /** 补齐默认值后的完整取值 */
-  values: Record<string, SlotValue>;
-}
+/** Ask 回收的自由答案：字段 id → 文本 / 多选值 */
+export type SkillAnswers = Record<string, string | string[]>;
 
 export interface SkillProvider extends ProviderBase {
   readonly kind: "skill";
   listSkills(): SkillSpec[];
   loadSkill(id: string): Promise<SkillSpec | null>;
-  validateSlots(
-    skill: SkillSpec,
-    values: Record<string, SlotValue>,
-  ): SlotValidationResult;
 }
 
 /* ============================================================

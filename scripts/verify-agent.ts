@@ -18,17 +18,9 @@ import {
   skillCandidates,
   isMentionableNode,
 } from "../src/agent/mentions";
-import { parseIntent, localIntent, extractPartialField } from "../src/agent/intent";
-import {
-  appendTextLock,
-  applySkillParams,
-  composeSkillPrompt,
-  defaultSlotValues,
-  missingRequiredSlots,
-  specToPrompt,
-} from "../src/agent/skillPrompt";
+import { parseIntent, localIntent, extractPartialField, parseAskFields } from "../src/agent/intent";
 import { PAINT_ONLY_TOOLS, buildSystemPrompt } from "../src/agent/prompt";
-import { fallbackSlotQuestions, parseSlotQuestions } from "../src/agent/slotInterview";
+import { standardsBlock, pixelOf, answersBlock } from "../src/agent/standards";
 import {
   DEFAULT_EFFORT,
   EFFORT_LEVELS,
@@ -47,7 +39,9 @@ import { usagePayload } from "../src/lib/usage";
 import {
   emptySkill,
   isValidSkillId,
+  legacySkillMarkdown,
   normalizeSkillSpec,
+  skillMarkdownGuide,
   suggestSkillId,
   toSkillYaml,
 } from "../src/skills/skillYaml";
@@ -59,10 +53,10 @@ import {
   rectBox,
 } from "../src/canvas/markupShapes";
 import { placeAfter, type StudioNode } from "../src/store/canvas";
-import { appendDirection, hasPromptSpec } from "../src/agent/skillPrompt";
 import { parseDirections } from "../src/agent/directions";
 import { parseYaml } from "../src/lib/miniYaml";
-import { setBuiltinPacks } from "../src/skills/builtinSkills";
+import { builtinSkillMarkdown, setBuiltinPacks } from "../src/skills/builtinSkills";
+import { SKILL_CATEGORIES } from "../src/skills/skillCategories";
 
 // 内置技能包：直接读仓库里真实的 skills/<id>/{skill.yaml,SKILL.md}
 // （app 里走 import.meta.glob，这里走 fs —— 保证「验的就是发出去的那批文件」）
@@ -297,18 +291,24 @@ check("参数清洗：未声明字段丢弃、非法比例丢弃、count 夹到 
   assert.ok(parsed!.notes.some((n) => n.includes("seed")));
 });
 
-check("追问：问题 + 最多 3 个选项；没有动作也没有追问 → 视为不可用", () => {
+check("追问：结构化表单（标题 + fields）；没有动作也没有追问 → 视为不可用", () => {
   const ask = parseIntent(
     JSON.stringify({
       reply: "先确认一下",
-      ask: { question: "用在哪？", options: ["电商", "社媒", "线下", "多余"] },
+      ask: {
+        title: "补充信息",
+        fields: [
+          { id: "use", label: "用在哪？", type: "select", options: ["电商", "社媒", "线下"] },
+          { id: "title", label: "主标题", type: "text", required: true },
+        ],
+      },
       actions: [],
     }),
     { mentioned, skills: [], userText: "做个图" },
   );
   assert.ok(ask);
-  assert.equal(ask.ask!.question, "用在哪？");
-  assert.equal(ask.ask!.options.length, 3);
+  assert.equal(ask.ask!.title, "补充信息");
+  assert.equal(ask.ask!.fields.length, 2);
   assert.equal(ask.actions.length, 0);
 
   // 没有动作但有正经回复 = 纯文本回答（设计建议 / 方案），不是失败
@@ -358,15 +358,12 @@ check("本地规则兜底：有 @ 图 → 参考图生图；只有一张且是�
   assert.ok(plain.notes.length > 0);
 });
 
-check("本地规则兜底：带技能包规范时，提示词直接用规范基底", () => {
+check("本地规则兜底：技能包不再把 SOP 压成图像提示词（SOP 只进 system）", () => {
   const skill = registry.getSkill("taobao-main-image")!;
-  const base = composeSkillPrompt(skill, {}, "做个主图");
-  const draft = localIntent("做个主图", new Set(), skill, base);
-  // 规范说明书不能直接当图像提示词：本地兜底也要压成画面描述（无 ## 段名 / 无「不许」条文）
-  assert.equal(draft.actions[0]!.prompt, specToPrompt(base));
-  assert.ok(!draft.actions[0]!.prompt.includes("## "));
-  // 规范里有「商品真值 / 逐字」这类硬约束（内置包已升级为 Lovart 级规范）
-  assert.ok(base.includes("商品真值"), base.slice(0, 80));
+  const draft = localIntent("做个主图", new Set(), skill);
+  assert.equal(draft.actions[0]!.toolId, "generate");
+  assert.ok(!draft.actions[0]!.prompt.includes("## "), "不能把段名抄进提示词");
+  assert.ok(!draft.actions[0]!.prompt.includes("SOP"));
 });
 
 /* ---------------- 系统提示 ---------------- */
@@ -374,7 +371,7 @@ check("本地规则兜底：带技能包规范时，提示词直接用规范基�
 check("系统提示：只列被 @ 的节点，不含需要画笔的工具", () => {
   const prompt = buildSystemPrompt({
     nodes: [{ id: "n1", title: "主视觉", kind: "image", width: 2048, height: 2048 }],
-    skills: [],
+    skill: null,
     effort: "low",
     imageModelId: null,
   });
@@ -393,27 +390,29 @@ check("系统提示：只列被 @ 的节点，不含需要画笔的工具", () =
   assert.ok(!prompt.includes("- matting（"));
 });
 
-check("系统提示：技能包规范作为硬约束注入，并带上最近对话", () => {
+check("系统提示：SOP 注入 + 标准参数全局注入 + 最近对话", () => {
   const skill = registry.getSkill("taobao-main-image")!;
-  const base = composeSkillPrompt(skill, { promo_text: "双11 全场5折" }, "做个主图");
   const prompt = buildSystemPrompt({
     nodes: [{ id: "n1", title: "产品图", kind: "image", width: 2048, height: 2048 }],
-    skills: [skill],
-    skillBasePrompt: base,
+    skill: { spec: skill, markdown: builtinSkillMarkdown("taobao-main-image") },
+    answers: answersBlock({ main_text: "双11 全场5折" }, { main_text: "主标题" }),
     history: [{ role: "user", text: "上一张太亮了" }],
     effort: "medium",
     imageModelId: null,
   });
-  assert.ok(prompt.includes("技能包规范"));
-  assert.ok(prompt.includes("商品真值"));
-  // 明确告诉模型：规范是约束清单，不要把条文抄进 action.prompt
-  assert.ok(prompt.includes("不要把"));
+  assert.ok(prompt.includes("技能包"));
+  assert.ok(prompt.includes("商品真值"), "SOP 正文要进上下文");
+  assert.ok(prompt.includes("标准参数"));
+  assert.ok(prompt.includes("2048×2048"));
+  assert.ok(prompt.includes("4.5:1"));
+  assert.ok(prompt.includes("可用工具"));
   assert.ok(prompt.includes("双11 全场5折"));
+  assert.ok(prompt.includes("主标题"));
   assert.ok(prompt.includes("最近对话"));
   assert.ok(prompt.includes("上一张太亮了"));
-  assert.ok(prompt.includes("就地改图"));
   assert.ok(prompt.includes("纯文本回答"));
   assert.ok(prompt.includes("只允许使用一个技能包"));
+  assert.ok(!prompt.includes("{{"), "SOP 里不许再有占位符");
 });
 
 check("方案确认：解析三套方向（容忍围栏 / 脏文本），不足两套返回空", () => {
@@ -448,22 +447,12 @@ check("技能包一次只出一张图：多余动作被丢弃、张数收敛到 
         { toolId: "generate", title: "第二版", prompt: "再来一版", params: { size: "1:1", count: 2 } },
       ],
     }),
-    { mentioned: new Set(), skills: [skill], userText: "做个主图", skillValues: { promo_text: "可可夹心饼干" } },
+    { mentioned: new Set(), skills: [skill], userText: "做个主图" },
   );
   assert.ok(parsed);
   assert.equal(parsed.actions.length, 1, "技能包只能出一个动作");
   assert.equal(parsed.actions[0]!.params.count, 1, "技能包默认一次一张");
   assert.ok(parsed.notes.some((n) => n.includes("一次只出一张图")));
-});
-
-check("方案确认：选定的方向接在规范后面（规范在前，方向在后）", () => {
-  const base = "【技能包：电商主图】\n## 一、交付物";
-  const merged = appendDirection(base, "方向A·暖木午后茶歇 —— 暖木桌面");
-  assert.ok(merged.indexOf("交付物") < merged.indexOf("选定的视觉方向"));
-  assert.ok(merged.includes("暖木桌面"));
-  // 没有方向时原样返回（不能凭空加一段空标题）
-  assert.equal(appendDirection(base), base);
-  assert.equal(appendDirection(base, "   "), base);
 });
 
 /* ---------------- 新节点落点 ---------------- */
@@ -626,15 +615,26 @@ check("流式预览：取 thinking 字段", () => {
   assert.equal(extractPartialField('{"thinking":"先看构图','thinking'), "先看构图");
 });
 
-/* ---------------- 技能包：声明 ↔ YAML ---------------- */
+/* ---------------- 技能包：五字段声明 ↔ YAML ---------------- */
 
-check("技能包：归一化补齐缺省字段", () => {
-  const spec = normalizeSkillSpec({ id: "s1", name: "技能" });
+check("技能包：只保留 id / name / category / description / trigger，旧字段一律忽略", () => {
+  const spec = normalizeSkillSpec({
+    id: "s1",
+    name: "技能",
+    category: "电子商务",
+    description: "一句话",
+    trigger: ["主图", "  ", "电商主图"],
+    slots: [{ id: "x", label: "旧槽位", type: "text" }],
+    promptSpec: "## 一、旧规范",
+    negative: ["旧负面"],
+  });
   assert.ok(spec);
-  assert.equal(spec.category, "自定义");
-  assert.deepEqual(spec.slots, []);
-  assert.deepEqual(spec.negative, []);
-  assert.equal(spec.trigger?.length, 0);
+  assert.equal(spec.category, "电子商务");
+  assert.deepEqual(spec.trigger, ["主图", "电商主图"]);
+  assert.equal(Object.keys(spec).sort().join(","), "category,description,id,name,trigger");
+  assert.ok(!("slots" in spec));
+  assert.ok(!("promptSpec" in spec));
+  assert.ok(!("negative" in spec));
 });
 
 check("技能包：缺 id 或 name 时丢弃（宁可少一个也不要半个）", () => {
@@ -644,155 +644,131 @@ check("技能包：缺 id 或 name 时丢弃（宁可少一个也不要半个）
   assert.equal(normalizeSkillSpec([]), null);
 });
 
-check("技能包：slots 里缺 id 的条目被丢掉，其余字段保留", () => {
-  const spec = normalizeSkillSpec({
-    id: "s1",
-    name: "技能",
-    slots: [
-      { id: "brief", label: "需求", type: "longtext", required: true },
-      { label: "没有 id", type: "text" },
-    ],
-  });
-  assert.ok(spec);
-  assert.equal(spec.slots.length, 1);
-  assert.equal(spec.slots[0]!.id, "brief");
-  assert.equal(spec.slots[0]!.required, true);
+check("技能包：未知 / 非法分类归到「其它」", () => {
+  assert.equal(normalizeSkillSpec({ id: "s", name: "x", category: "营销素材" })?.category, "其它");
 });
 
-check("技能包：生成的 YAML 能被归一化回来（往返一致）", () => {
+check("技能包 YAML：只写五个字段，能原样解析回来", () => {
   const spec = {
-    ...emptySkill("my-skill", "我的技能包"),
-    category: "营销素材",
-    description: "含: 冒号 与 # 井号",
-    negative: ["文字压主体"],
-    slots: [
-      {
-        id: "brief",
-        label: "需求",
-        type: "longtext" as const,
-        required: true,
-        placeholder: "例如：春季新品",
-      },
-      {
-        id: "sizes",
-        label: "尺寸",
-        type: "multiselect" as const,
-        required: true,
-        options: [
-          { label: "1:1", value: "1:1" },
-          { label: "9:16", value: "9:16" },
-        ],
-        default: ["1:1"],
-      },
-    ],
+    ...emptySkill("my-skill", "我的技能"),
+    category: "社交媒体",
+    description: '含: 冒号 与 # 井号',
+    trigger: ["海报", "banner"],
   };
   const yaml = toSkillYaml(spec);
   assert.ok(yaml.includes('description: "含: 冒号 与 # 井号"'), yaml);
-
-  // 用最朴素的 YAML 子集解析器验证结构（Rust 侧用 serde_yaml，这里只查关键行）
-  assert.ok(yaml.includes("id: my-skill"));
-  assert.ok(yaml.includes("negative:"));
-  assert.ok(!yaml.includes("pipeline:"));
-  assert.ok(!yaml.includes("approvalGates:"));
-  assert.ok(!yaml.includes("askWhen:"));
-  assert.ok(yaml.includes("    options:"));
-  assert.ok(yaml.includes("      - label: 1:1") || yaml.includes('      - label: "1:1"'));
-  assert.ok(yaml.includes("    default: [1:1]") || yaml.includes('    default: ["1:1"]'));
-});
-
-check("技能包规范：六段写死色号 / 像素，占位符按槽位替换，负面清单单独成段", () => {
-  const skill = registry.getSkill("taobao-main-image")!;
-  const text = composeSkillPrompt(
-    skill,
-    { promo_text: "双11 全场5折", brand_color: "#123456" },
-    "做个主图",
-  );
-  assert.ok(text.includes("#123456"), "品牌主色应替换掉占位符");
-  assert.ok(!text.includes("{{brand_color}}"));
-  assert.ok(text.includes("双11 全场5折"));
-  assert.ok(text.includes("2048×2048"));
-  assert.ok(text.includes("【绝对不要】"));
-  assert.ok(text.includes("逐字照抄"));
-  assert.ok(text.includes("安全边距"));
-});
-
-check("技能包表单：@ 的节点按顺序填进图片槽，必填缺项能数出来", () => {
-  const skill = registry.getSkill("taobao-main-image")!;
-  const values = defaultSlotValues(skill, ["a", "b"]);
-  assert.deepEqual(values.product_images, ["a", "b"]);
-  // sizes 是单选（select）：默认值规范成一个字符串；多选才留数组
-  assert.equal(values.sizes, "1:1");
-  assert.equal(values.promo_text, null);
-  const missing = missingRequiredSlots(skill, values).map((s) => s.id);
-  assert.deepEqual(missing, ["promo_text"]);
-});
-
-check("技能包：模型槽位不再参与表单 / 必填 / 提示词基底（改用对话左下角设置）", () => {
-  const skill = {
-    ...emptySkill("legacy-skill", "老技能"),
-    promptSpec: "## 一、场景\n- 极简留白",
-    slots: [
-      { id: "model", label: "模型", type: "model" as const, required: true },
-      { id: "brief", label: "简报", type: "text" as const, required: true },
-    ],
-  };
-  // 必填缺失只报 brief，模型槽不算
-  const missing = missingRequiredSlots(skill, {}).map((s) => s.id);
-  assert.deepEqual(missing, ["brief"]);
-  // defaultSlotValues 不再给模型槽塞 "auto"
-  assert.equal(defaultSlotValues(skill, []).model, undefined);
-  // 拼提示词时不把模型塞进「本次输入」
-  const text = composeSkillPrompt(skill, { model: "gpt-image-2.5", brief: "极简海报" }, "");
-  assert.ok(text.includes("极简海报"));
-  assert.ok(!text.includes("gpt-image-2.5"));
-});
-
-check("技能包：图片槽可以留空，留空时提示走文生图", () => {
-  const skill = {
-    ...emptySkill("no-image-skill", "无图技能"),
-    promptSpec: "## 一、场景\n- 纯白背景",
-    slots: [
-      { id: "product_images", label: "产品图", type: "images" as const, required: true },
-      { id: "brief", label: "简报", type: "text" as const, required: true },
-    ],
-  };
-  // 图片槽 required 也不算缺项（不上传就文生图）
-  assert.deepEqual(missingRequiredSlots(skill, { brief: "火锅丸主图" }).map((s) => s.id), []);
-  const text = composeSkillPrompt(skill, { brief: "火锅丸主图" }, "");
-  assert.ok(text.includes("没有提供图片"));
-  assert.ok(text.includes("generate"), text);
-  // 给了图就不加这段
-  assert.ok(!composeSkillPrompt(skill, { brief: "x", product_images: ["node-1"] }, "").includes("没有提供图片"));
-  // 单选默认写成数组时取第一个（否则按钮组一个都不亮）
-  const one = defaultSlotValues(
-    { ...skill, slots: [{ id: "size", label: "尺寸", type: "select" as const, required: true, options: [{ label: "1:1", value: "1:1" }], default: ["1:1"] }] },
-    [],
-  );
-  assert.equal(one.size, "1:1");
-});
-
-check("技能包参数：sizes 槽位落到 size 参数，模型给过就不覆盖", () => {
-  const skill = registry.getSkill("taobao-main-image")!;
-  const params = applySkillParams(skill, {}, { sizes: ["3:4"] });
-  assert.equal(params.size, "3:4");
-  const kept = applySkillParams(skill, { size: "16:9" }, { sizes: ["3:4"] });
-  assert.equal(kept.size, "16:9");
-});
-
-check("技能包 YAML：触发词 / 提示词规范（块标量）/ 负面清单都能往返", () => {
-  const spec = {
-    ...emptySkill("x-skill", "X"),
-    promptSpec: "## 一、尺寸\n- 1080×1440\n\n## 二、场景\n- 柔光",
-    trigger: ["主图", "banner"],
-    negative: ["不要真人"],
-  };
-  const yaml = toSkillYaml(spec);
-  assert.ok(yaml.includes("promptSpec: |"), yaml);
-  assert.ok(yaml.includes("  ## 一、尺寸"), yaml);
-  assert.ok(yaml.includes("trigger:"), yaml);
+  assert.ok(yaml.includes("category: 社交媒体"), yaml);
   assert.ok(yaml.includes("  - banner"), yaml);
-  assert.ok(yaml.includes("negative:"), yaml);
-  assert.ok(yaml.includes("  - 不要真人"), yaml);
+  for (const old of ["slots:", "promptSpec:", "negative:", "pipeline:", "approvalGates:", "askWhen:"]) {
+    assert.ok(!yaml.includes(old), `不该再写 ${old}`);
+  }
+  const back = normalizeSkillSpec(parseYaml(yaml));
+  assert.deepEqual(back, spec);
+});
+
+check("老技能包读时兜底：promptSpec / negative / slots 拼成 SKILL.md", () => {
+  const md = legacySkillMarkdown(
+    {
+      promptSpec: "## 一、交付物\n- 1:1",
+      negative: ["不要文字压主体"],
+      slots: [{ id: "brief", label: "需求" }],
+    },
+    "",
+  );
+  assert.ok(md.includes("## 一、交付物"));
+  assert.ok(md.includes("不要文字压主体"));
+  // 本机已有 SKILL.md 时直接用文件内容，不再兜底
+  assert.equal(legacySkillMarkdown({ promptSpec: "x" }, "# 真文件"), "# 真文件");
+  assert.equal(legacySkillMarkdown({}, ""), "");
+});
+
+check("内置技能：18 套、5 个 YAML 键、五段 SOP、无占位符与像素表", () => {
+  assert.equal(builtinDirs.length, 18, `实际 ${builtinDirs.length} 套`);
+  const ids = new Set<string>();
+  const names = new Set<string>();
+  for (const id of builtinDirs) {
+    const yamlRaw = fs.readFileSync(path.join(SKILLS_DIR, id, "skill.yaml"), "utf8");
+    const parsed = parseYaml(yamlRaw) as Record<string, unknown>;
+    assert.deepEqual(Object.keys(parsed).sort(), ["category", "description", "id", "name", "trigger"], id);
+    assert.equal(parsed.id, id, `${id}：id 与目录名不一致`);
+    assert.ok(SKILL_CATEGORIES.includes(parsed.category as never), `${id}：分类非法`);
+    const spec = normalizeSkillSpec(parsed)!;
+    assert.ok(!names.has(spec.name), `${id}：技能名重复`);
+    names.add(spec.name);
+    ids.add(spec.id);
+
+    const md = fs.readFileSync(path.join(SKILLS_DIR, id, "SKILL.md"), "utf8");
+    for (const h of ["## 一、目标", "## 二、SOP", "## 三、本品类硬约束", "## 四、缺什么就问", "## 五、出稿自检"]) {
+      assert.ok(md.includes(h), `${id}：缺「${h}」`);
+    }
+    assert.ok(!md.includes("{{"), `${id}：不许再有占位符`);
+    assert.ok(!md.includes("2048×2048"), `${id}：像素表应由标准参数统一注入`);
+    assert.ok(md.length > 600, `${id}：SOP 太薄（${md.length} 字）`);
+  }
+  assert.equal(ids.size, 18);
+});
+
+check("标准参数：画幅像素表 / 文字门槛 / 工具说明一次注入", () => {
+  const block = standardsBlock();
+  assert.ok(block.includes("1:1 → 2048×2048"));
+  assert.ok(block.includes("9:16 → 1152×2048"));
+  assert.ok(block.includes("1:3 → 688×2064"), "详情页长图要有像素");
+  assert.ok(block.includes("4.5:1"));
+  assert.ok(block.includes("逐字"));
+  assert.ok(block.includes("reference-generate"));
+  assert.ok(block.includes("扩图 / 改字 / 抠图"));
+});
+
+check("标准参数：未知比例返回 null，长边像素是 16 的倍数", () => {
+  assert.deepEqual(pixelOf("3:4"), [1536, 2048]);
+  assert.equal(pixelOf("5:7"), null);
+  for (const [w, h] of [pixelOf("1:3")!, pixelOf("21:9")!]) {
+    assert.equal(w % 16, 0);
+    assert.equal(h % 16, 0);
+  }
+});
+
+check("Ask 字段：只认白名单类型，select 没选项降级 text，image / model 丢弃，最多 6 个", () => {
+  const fields = parseAskFields([
+    { id: "main_text", label: "主标题", type: "text", required: true },
+    { id: "color", label: "主色", type: "color" },
+    { id: "size", label: "比例", type: "select", options: ["1:1", "3:4"] },
+    { id: "bad_select", label: "空选项", type: "select" },
+    { id: "weird", label: "未知类型", type: "range" },
+    { id: "product_images", label: "产品图", type: "images" },
+    { id: "model", label: "模型", type: "model" },
+    { id: "f1", label: "1" },
+    { id: "f2", label: "2" },
+    { id: "f3", label: "3" },
+    { id: "f4", label: "4" },
+  ]);
+  assert.equal(fields.length, 6, "最多 6 个字段");
+  assert.equal(fields.find((f) => f.id === "bad_select")?.type, "text");
+  assert.equal(fields.find((f) => f.id === "weird")?.type, "text");
+  assert.ok(!fields.some((f) => f.id === "product_images" || f.id === "model"));
+  assert.equal(fields.find((f) => f.id === "color")?.type, "color");
+});
+
+check("Ask 字段：重复 id 去重，label 清洗，required 只认布尔", () => {
+  const fields = parseAskFields([
+    { id: "a", label: "  A  ", required: "yes" },
+    { id: "a", label: "重复" },
+    { id: "", label: "无 id" },
+  ]);
+  assert.equal(fields.length, 1);
+  assert.equal(fields[0]!.label, "A");
+  assert.equal(fields[0]!.required, undefined);
+});
+
+check("Ask 答案：标签化拼接，空值跳过", () => {
+  const text = answersBlock(
+    { main_text: "双11", price: "", colors: ["红", "金"], empty: [] },
+    { main_text: "主标题", colors: "主色" },
+  );
+  assert.ok(text.includes("- 主标题：双11"));
+  assert.ok(text.includes("- 主色：红、金"), "有标签就用标签");
+  assert.ok(!text.includes("price"));
+  assert.ok(!text.includes("empty"));
 });
 
 check("技能包：id 校验与建议", () => {
@@ -802,6 +778,14 @@ check("技能包：id 校验与建议", () => {
   assert.match(suggestSkillId("电商主图"), /^skill-[a-z0-9]+$/);
   assert.equal(suggestSkillId("  Poster Kit  "), "poster-kit");
   assert.match(suggestSkillId(""), /^skill-[a-z0-9]+$/);
+});
+
+check("SKILL.md 起草指南：五段骨架齐全", () => {
+  const guide = skillMarkdownGuide();
+  for (const h of ["目标", "SOP", "硬约束", "缺什么就问", "出稿自检"]) {
+    assert.ok(guide.includes(h), `指南缺 ${h}`);
+  }
+  assert.ok(guide.includes("不要写"));
 });
 
 /* ---------------- 参数面板：分辨率说明（面板已不再跟随画布缩放） ---------------- */
@@ -1143,73 +1127,6 @@ check("用量参数：缓存 token 单独落库（表格里分列展示），缺
   });
   assert.equal(clamped.cacheReadTokens, 0, "负数按 0");
   assert.equal(clamped.cacheWriteTokens, 13, "小数取整");
-});
-
-// —— 技能包访谈（2026-12-11 用逐题提问取代结构化表单）——
-{
-  const skill = registry.getSkill("brand-identity-board")!;
-  // 默认值里没填的槽位是 null，不能被当成「已经填好了」
-  const base = defaultSlotValues(skill, [], {}, { replaceImages: false });
-
-  check("访谈：必填槽位为空（值是 null）也要出题，一题一槽", () => {
-    const qs = fallbackSlotQuestions(skill, base, 3);
-    assert.strictEqual(qs.length, 2);
-    assert.deepStrictEqual(
-      qs.map((q) => q.slotId),
-      ["brand_name", "industry"],
-    );
-    for (const q of qs) {
-      assert.ok(q.label, "题目要有槽位标签");
-      assert.ok(q.question.trim().length > 0, "题目要有问句");
-    }
-  });
-
-  check("访谈：已填的槽位不再问，空白字符串仍算没填", () => {
-    const left = fallbackSlotQuestions(skill, { ...base, brand_name: "山野茶事", industry: "   " }, 3);
-    assert.strictEqual(left.length, 1);
-    assert.strictEqual(left[0].slotId, "industry");
-  });
-
-  check("访谈：解析模型返回的题目，丢掉图片槽与不存在的槽位", () => {
-    const parsed = parseSlotQuestions(
-      '```json\n{"questions":[{"slotId":"brand_name","question":"品牌叫什么？","options":["山野茶事","青柚"]},{"slotId":"product_images","question":"要图"}]}\n```',
-      skill,
-    );
-    assert.strictEqual(parsed.length, 1);
-    assert.strictEqual(parsed[0].slotId, "brand_name");
-    assert.strictEqual(parsed[0].options?.length, 2);
-  });
-}
-
-check("技能包图片槽：@ 了图就补进槽，规范里不再写「本次没有提供图片」", () => {
-  const skill = registry.getSkill("taobao-main-image")!;
-  // 调用方没填图片槽（追问 / 直接 @ 图都可能）→ defaultSlotValues 按节点补
-  const filled = defaultSlotValues(skill, ["n1"], {});
-  const imageSlot = skill.slots.find((s) => s.type === "images" || s.type === "image")!;
-  const value = filled[imageSlot.id];
-  assert.ok(Array.isArray(value) ? value.includes("n1") : value === "n1");
-
-  const withImage = composeSkillPrompt(skill, filled, "做个主图");
-  assert.ok(!withImage.includes("本次没有提供图片"));
-  const withoutImage = composeSkillPrompt(skill, defaultSlotValues(skill, [], {}), "做个主图");
-  assert.ok(withoutImage.includes("本次没有提供图片"));
-});
-
-check("规范说明书不直接进图像提示词：specToPrompt 去段名 / 文字锁补缺失文案", () => {
-  const skill = registry.getSkill("taobao-main-image")!;
-  const base = composeSkillPrompt(skill, { promo_text: "涮锅食材 一站齐" }, "做个主图");
-  const spec = specToPrompt(base);
-  assert.ok(!spec.includes("## "), "不能带 markdown 段名");
-  assert.ok(!spec.includes("【执行要求】"));
-  assert.ok(!spec.includes("【绝对不要】"));
-  assert.ok(spec.includes("涮锅食材 一站齐"));
-
-  const locked = appendTextLock("暖木桌面上的一盘丸子，柔光侧逆光", skill, {
-    promo_text: "涮锅食材 一站齐",
-  });
-  assert.ok(locked.includes("画面文字（逐字渲染"));
-  assert.ok(locked.includes("涮锅食材 一站齐"));
-  assert.equal(appendTextLock(locked, skill, { promo_text: "涮锅食材 一站齐" }), locked, "已有的不重复补");
 });
 
 console.log(results.join("\n"));

@@ -4,6 +4,7 @@ import {
   Layers,
   Moon,
   Settings,
+  Sparkles,
   Sun,
   Wrench,
 } from "lucide-react";
@@ -12,6 +13,7 @@ import { NAV_ITEMS, useSettingsStore, type NavKey } from "../store/settings";
 const NAV_ICON: Record<NavKey, typeof Layers> = {
   projects: FolderKanban,
   canvas: Layers,
+  skills: Sparkles,
   assets: ImageIcon,
   toolbox: Wrench,
   settings: Settings,

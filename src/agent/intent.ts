@@ -12,18 +12,11 @@ import { registry } from "../providers/registry";
 import { getProvider, listLlmModels, type LlmModelSpec } from "../models/catalog";
 import { hasKeyForModel, useCredentialsStore } from "../store/credentials";
 import { useSettingsStore } from "../store/settings";
-import type { SkillSpec, SlotValue, ToolSpec } from "../providers/types";
+import type { SkillAnswers, SkillSpec, ToolSpec } from "../providers/types";
 import { describeMentionedNodes, loadThumbnails } from "./context";
 import type { Mention } from "./mentions";
 import { AGENT_TOOL_IDS, ASPECT_CHOICES, buildSystemPrompt } from "./prompt";
-import {
-  appendDirection,
-  appendTextLock,
-  applySkillParams,
-  composeSkillPrompt,
-  defaultSlotValues,
-  specToPrompt,
-} from "./skillPrompt";
+import { answersBlock } from "./standards";
 import type { EffortLevel } from "../models/reasoning";
 import type { StudioNode } from "../store/canvas";
 import { newId } from "../lib/util";
@@ -45,9 +38,32 @@ export interface AgentAction {
   targetNodeId?: string | null;
 }
 
+/** Ask 字段类型（由模型决定，前端只负责渲染） */
+export type AskFieldType =
+  | "text"
+  | "longtext"
+  | "number"
+  | "boolean"
+  | "color"
+  | "select"
+  | "multiselect";
+
+export interface AgentAskField {
+  id: string;
+  label: string;
+  type: AskFieldType;
+  required?: boolean;
+  placeholder?: string;
+  /** 一句话说明（卡片上 label 后的 ⓘ） */
+  hint?: string;
+  options?: string[];
+  default?: string;
+}
+
+/** 信息不足时的结构化追问：**一次问全**，字段由模型理解 SOP 后决定 */
 export interface AgentAsk {
-  question: string;
-  options: string[];
+  title: string;
+  fields: AgentAskField[];
 }
 
 export type IntentKind = "actions" | "answer";
@@ -173,23 +189,6 @@ function sanitizeParams(
 }
 
 /**
- * 技能包的张数收敛：技能包默认**一次只出一张**（多张会变成一排没人要的变体），
- * 只有技能包自己声明了 `count` 数值槽（如风格系列 1–4 张）才按用户填的来。
- */
-function clampSkillCount(
-  skill: SkillSpec,
-  params: Record<string, string | number>,
-  values: Record<string, SlotValue>,
-): Record<string, string | number> {
-  const slot = skill.slots.find((s) => s.id === "count");
-  const declared = slot?.type === "number" || slot?.type === "slider";
-  const raw = values.count;
-  const n = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw) : NaN;
-  const count = declared && Number.isFinite(n) ? Math.min(slot?.max ?? 4, Math.max(1, Math.round(n))) : 1;
-  return { ...params, count };
-}
-
-/**
  * 输入收敛：只接受「可引用集合」里的节点。
  *
  * 可引用集合 = 本次被 `@` 的节点 + 上一轮 Agent 产出的节点（对话记忆），
@@ -216,15 +215,101 @@ function sanitizeInputs(
   return out;
 }
 
+export const ASK_FIELD_TYPES: AskFieldType[] = [
+  "text",
+  "longtext",
+  "number",
+  "boolean",
+  "color",
+  "select",
+  "multiselect",
+];
+
+/** Ask 字段最多几个（模型偶尔一次问一堆，硬截断；前端也就一屏） */
+export const MAX_ASK_FIELDS = 6;
+
+function slugifyFieldId(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 32);
+}
+
+/**
+ * 解析模型给的 `ask.fields`（宽松 + 二次校验）。
+ *
+ * - type 必须命中白名单（`image / images / size / model / brand_kit` 这些旧类型一律丢掉）；
+ * - `select / multiselect` 必须给 2–5 个选项，否则降级成 text；
+ * - id 去重；最多 6 个字段。
+ */
+export function parseAskFields(
+  raw: unknown,
+  notes: string[] = [],
+  max = MAX_ASK_FIELDS,
+): AgentAskField[] {
+  if (!Array.isArray(raw)) return [];
+  const out: AgentAskField[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (out.length >= max) {
+      notes.push(`超过 ${max} 个提问字段，已截断`);
+      break;
+    }
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const label = typeof rec.label === "string" ? rec.label.trim() : "";
+    if (!label) continue;
+    const rawId = typeof rec.id === "string" ? rec.id.trim() : "";
+    if (!rawId) continue;
+    const rawType = typeof rec.type === "string" ? rec.type.trim() : "text";
+    // 图片 / 模型 / 品牌套件这些旧类型：表单不管，直接丢掉
+    if (rawType === "image" || rawType === "images" || rawType === "model" || rawType === "brand_kit" || rawType === "size") {
+      notes.push("提问里出现了图片 / 模型类字段（请直接用 @ 节点或对话设置）");
+      continue;
+    }
+    // 未知类型不丢字段，降级成文本输入
+    const safeType: AskFieldType = (ASK_FIELD_TYPES as readonly string[]).includes(rawType)
+      ? (rawType as AskFieldType)
+      : "text";
+    const id = slugifyFieldId(rawId) || `field_${out.length + 1}`;
+    if (seen.has(id)) continue;
+    const options = Array.isArray(rec.options)
+      ? rec.options
+          .map((o) => {
+            if (typeof o === "string") return o.trim();
+            if (o && typeof o === "object" && typeof (o as { label?: unknown }).label === "string") {
+              return String((o as { label: string }).label).trim();
+            }
+            return "";
+          })
+          .filter(Boolean)
+          .slice(0, 5)
+      : [];
+    const multi = safeType === "select" || safeType === "multiselect";
+    const type: AskFieldType = multi && options.length < 2 ? "text" : safeType;
+    seen.add(id);
+    out.push({
+      id,
+      label: label.slice(0, 16),
+      type,
+      required: rec.required === true ? true : undefined,
+      placeholder: typeof rec.placeholder === "string" ? rec.placeholder.slice(0, 60) : undefined,
+      hint: typeof rec.hint === "string" ? rec.hint.slice(0, 60) : undefined,
+      options: type === "select" || type === "multiselect" ? options : undefined,
+      default: typeof rec.default === "string" ? rec.default : undefined,
+    });
+  }
+  return out;
+}
+
 export interface ParseIntentContext {
   mentioned: Set<string>;
   /** 额外可引用（上一轮产出）；缺省 = 没有 */
   allowedExtra?: Set<string>;
   skills: SkillSpec[];
   userText: string;
-  /** 技能包提示词基底（模型没写 prompt 时用它兜底） */
-  skillBasePrompt?: string;
-  skillValues?: Record<string, SlotValue>;
   /** 允许「就地改图」的节点（只有图片节点能被替换；缺省 = 与可引用集合同名） */
   targetable?: Set<string>;
 }
@@ -314,22 +399,8 @@ export function parseIntent(
     }
 
     if (skill) {
-      const base = (ctx.skillBasePrompt ?? "").trim();
-      // 规范是**给语言模型看的约束清单**，不是图像提示词（2026-12-11 用户实测：把规范整段塞给
-      // 图像模型，出图不如直接文生图，因为图像模型读不懂「## 一、交付物 / 不许…」这类条文）。
-      // 所以：模型写了画面描述就用它的；只有模型没写时才用规范压缩成画面描述兜底。
-      if (!promptForAction.trim() && base) {
-        promptForAction = specToPrompt(base) || ctx.userText;
-        notes.push("模型没写提示词，已用技能包规范压成画面描述兜底");
-      }
-      // 文字逐字锁：模型漏了槽位里要求的文案就补一行（只补缺的）
-      const locked = appendTextLock(promptForAction, skill, ctx.skillValues ?? {});
-      if (locked !== promptForAction) {
-        promptForAction = locked;
-        notes.push("补上了规范里要求逐字出现的文案");
-      }
-      params = applySkillParams(skill, params, ctx.skillValues ?? {});
-      params = clampSkillCount(skill, params, ctx.skillValues ?? {});
+      // 技能包一次只出一张图：多张会变成一排没人要的变体（这也是「一张正稿」的语义）
+      params = { ...params, count: 1 };
     }
 
     // 技能包一次只出一张图：模型偶尔返回两个动作（会变成两张图），只保留第一个
@@ -355,11 +426,9 @@ export function parseIntent(
   let ask: AgentAsk | null = null;
   if (obj.ask && typeof obj.ask === "object") {
     const a = obj.ask as Record<string, unknown>;
-    const question = typeof a.question === "string" ? a.question.trim() : "";
-    const options = Array.isArray(a.options)
-      ? a.options.filter((x): x is string => typeof x === "string").slice(0, 3)
-      : [];
-    if (question) ask = { question, options };
+    const title = typeof a.title === "string" ? a.title.trim().slice(0, 24) : "";
+    const fields = parseAskFields(a.fields, notes);
+    if (fields.length > 0) ask = { title: title || "补充信息", fields };
   }
 
   const reply = typeof obj.reply === "string" ? obj.reply.trim() : "";
@@ -383,14 +452,13 @@ export function localIntent(
   text: string,
   mentioned: Set<string>,
   skill?: SkillSpec | null,
-  skillBasePrompt?: string,
 ): Omit<IntentDraft, "source" | "modelName" | "costCny" | "elapsedMs" | "forcedModelId"> {
   const t = text.toLowerCase();
   const ids = [...mentioned];
   const notes: string[] = ["未接入可用的语言模型（或模型输出不可用），已按本地规则执行"];
   const first = ids[0];
-  // 规范说明书压成画面描述；没有规范就直接用需求（图像模型只认画面，不认条文）
-  const prompt = skillBasePrompt?.trim() ? specToPrompt(skillBasePrompt) || text : text;
+  // 没有语言模型时 SOP 读不了，只能把用户需求原样交给图像模型
+  const prompt = text;
 
   const make = (
     toolId: string,
@@ -405,7 +473,7 @@ export function localIntent(
       toolId,
       title: skill?.name ?? tool.displayName,
       prompt,
-      params: skill ? applySkillParams(skill, params, {}) : params,
+      params: skill ? { ...params, count: 1 } : params,
       inputs,
       targetNodeId,
     };
@@ -445,8 +513,10 @@ export interface PlanIntentInput {
   history?: { role: "user" | "agent"; text: string }[];
   /** 上一轮 Agent 产出的节点 id（允许直接引用，不必重新 @） */
   recentNodeIds?: string[];
-  /** 技能包槽位取值（表单提交上来的；没有就空） */
-  skillValues?: Record<string, SlotValue>;
+  /** Ask 回收的答案（字段 id → 值）；没有就是空 */
+  answers?: SkillAnswers;
+  /** 答案字段的标签（`field.id → label`，回显与拼上下文用） */
+  answerLabels?: Record<string, string>;
   /** 用户在「方案确认」里选定的视觉方向（拼进规范基底） */
   direction?: string;
   /** 思考强度（五档：极高 / 高 / 中 / 低 / 关） */
@@ -536,35 +606,22 @@ export async function planIntent(input: PlanIntentInput): Promise<IntentDraft> {
   );
   const promptNodes = described.filter((n) => n.kind === "text" && n.text);
 
-  // 技能包图片槽空着、但这一轮 @ 了图（或延续上一轮带来的图）→ 就地填进图片槽。
-  // 否则规范里会写「本次没有提供图片」，模型被误导成文生图（2026-12-11 用户反馈）。
-  const skillValues = skill
-    ? defaultSlotValues(skill, nodeMentions, input.skillValues ?? {})
-    : (input.skillValues ?? {});
-
-  // 表单里选的图片槽位也算「可引用的图」（用户明确选过）
-  const slotImageIds = Object.values(skillValues).flatMap((value) =>
-    Array.isArray(value) ? value.map((v) => String(v)) : typeof value === "string" ? [value] : [],
-  );
-  for (const id of slotImageIds) {
-    if (input.nodes.some((n) => n.id === id && n.type !== "text")) mentioned.add(id);
-  }
-
-  // 节点标题：被 @ 的 + 表单里选的（后者没进 described 也要显示成人话，不能只显示 id）
+  // 节点标题：被 @ 的 + 上一轮产出的（后者没进 described 也要显示成人话，不能只显示 id）
   const nodeTitles: Record<string, string> = Object.fromEntries(
     described.map((n) => [n.id, n.title]),
   );
-  for (const id of slotImageIds) {
+  for (const id of allowedExtra) {
     if (nodeTitles[id]) continue;
     const node = input.nodes.find((n) => n.id === id);
     if (node) nodeTitles[id] = node.data.title ?? "图片";
   }
 
-  const composed = skill
-    ? composeSkillPrompt(skill, skillValues, input.text, nodeTitles)
-    : "";
-  // 选定的方向接在规范后面：先规范（硬约束）、后方向（这次怎么做）
-  const base = appendDirection(composed, input.direction);
+  // 参考图（进「本次输入」块，让模型知道这次的图是哪几张、几张）
+  const refTitles = [...mentioned].map((id) => `@${nodeTitles[id] ?? id}`);
+  const answers = answersBlock(input.answers ?? {}, input.answerLabels ?? {}, refTitles);
+  const skillPack = skill
+    ? { spec: skill, markdown: skillMarkdownOf(skill.id) }
+    : null;
 
   // null = 自动：先看「设置 → 默认模型」的 LLM 默认模型，没有再按供应商优先级
   const model = pickLlmModel(
@@ -574,7 +631,7 @@ export async function planIntent(input: PlanIntentInput): Promise<IntentDraft> {
 
   if (!model || !pi?.complete) {
     return {
-      ...localIntent(input.text, mentioned, skill, base),
+      ...localIntent(input.text, mentioned, skill),
       source: "local",
       costCny: 0,
       elapsedMs: Date.now() - started,
@@ -598,21 +655,16 @@ export async function planIntent(input: PlanIntentInput): Promise<IntentDraft> {
     nodes: described.map((n) =>
       allowedExtra.has(n.id) ? { ...n, title: `${n.title}（上一轮产出）` } : n,
     ),
-    skills,
-    skillMarkdown: Object.fromEntries(
-      skills.map((sk) => [sk.id, skillMarkdownOf(sk.id)]),
-    ),
-    skillBasePrompt: base,
+    skill: skillPack,
+    answers,
     history: input.history ?? [],
     effort: input.effort,
     imageModelId: forcedModelId,
+    direction: input.direction,
   });
 
   const parts: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[] = [
     { type: "text", text: `用户需求：${input.text}` },
-    ...(input.direction?.trim()
-      ? [{ type: "text" as const, text: `用户已选定的视觉方向（按它写，不要换方向）：\n${input.direction.trim()}` }]
-      : []),
   ];
   for (const node of promptNodes) {
     parts.push({
@@ -647,12 +699,10 @@ export async function planIntent(input: PlanIntentInput): Promise<IntentDraft> {
       targetable: new Set(described.filter((n) => n.kind === "image").map((n) => n.id)),
       skills,
       userText: input.text,
-      skillBasePrompt: base,
-      skillValues,
     });
     if (!parsed) {
       return {
-        ...localIntent(input.text, mentioned, skill, base),
+        ...localIntent(input.text, mentioned, skill),
         source: "local",
         costCny: out.costCny,
         elapsedMs: Date.now() - started,
@@ -670,7 +720,7 @@ export async function planIntent(input: PlanIntentInput): Promise<IntentDraft> {
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     return {
-      ...localIntent(input.text, mentioned, skill, base),
+      ...localIntent(input.text, mentioned, skill),
       source: "local",
       costCny: 0,
       elapsedMs: Date.now() - started,

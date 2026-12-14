@@ -20,6 +20,7 @@
 工作台
 ├── 我的项目 Projects      一个项目 = 一张画布（节点 / 连线 / 视口 / 对话）
 ├── 画布 Canvas           无限画布主视图 + Agent 面板
+├── 技能 Skills           18 套内置技能 + 我的技能（网格卡片 / 分类 / 搜索 / 自定义）
 │   ├── 节点标签           在节点**上方**（图标 + 名称）；卡片本身只有画面
 │   ├── 两侧 + 手柄        圆形「+」贴在卡片左右外侧；右侧拖到空白 → 「引用该节点生成」菜单
 │   ├── 节点内「尝试:」     选中且有图时出现：图生图 / 图片高清（**没有「图层分离」**，图层任务统一走「图层文字分离」节点）
@@ -38,8 +39,7 @@
 └── 设置 Settings
     ├── 在线模型           云模型（按供应商标签页；原名「模型设置」，2026-12-11 用户要求改名）
     ├── 默认模型           图像默认模型 / LLM 默认模型
-    ├── 技能包             用户自建 / 导入的技能包（skill.yaml + SKILL.md）
-    ├── 本地模型           平台变体与下载管理（2026-12-11 拆成独立菜单，排在「技能包」之下）
+    ├── 本地模型           平台变体与下载管理（2026-12-11 拆成独立菜单）
     ├── 密钥               API Key（本地 SQLite 加密存储）
     ├── 用量               用量统计 / 单价设置（按厂商 · 模型，人民币，仅预估；语言模型区分输入 / 输出）
     └── 通用               主题、网络设置（超时 / 重试）、语言、快捷键、存储路径、导出
@@ -50,7 +50,7 @@
 > 确有差异（例如我们没有视频 / 音频）时，按它们的样子列出但禁用，而不是自己发明一套。
 >
 > **产品骨架（务必遵守）**：整个软件 = 无限画布 + Agent。AI 能力不做独立页面、不做「填表提交」；
-> 技能包是 Agent 的能力包（对话里选中即按流程规划），不是表单页。
+> 技能是 Agent 的 SOP 包（对话里选中即按 SOP 规划），不是表单页；缺什么由模型提问。
 > **画布上没有全局输入框**：对话只在 Agent 浮窗里（悬浮在画布上），参数属于节点（点哪个节点就在它下方调）。
 
 ### 2.2 画布内核
@@ -85,8 +85,6 @@
 - **所有右侧吸附面板都不做自适应（2026-12-09 用户要求）**：`useSideInspectorPosition` **只做一件事** —— `left = 节点右边 + SIDE_PANEL_GAP`、`top = 节点顶部`；**不检测遮挡**（不避让 Agent 浮窗）、右侧放不下也**不翻到左侧**、上下**不夹取**。宽度由功能自己定（图层 `LAYER_PANEL_WIDTH = 760`、本地改文字 760），高度统一夹在 `SIDE_PANEL_MIN_HEIGHT = 280` ~ `SIDE_PANEL_MAX_HEIGHT = 640` 之间（内容超出时内容区自己滚、底栏常驻）。**新增右侧面板一律走这个 hook，不要自己写避让 / 翻转逻辑**
 - **文字属性内嵌在图层面板里（`canvas/TextLayerFields.tsx`）**：**没有独立的文字浮层面板**（2026-12-08 用户要求，旧的 `LayerTextInspector` 已删）；点文字图层 chip / 图层 / 双击图层 → 字段长在图层面板内；收起 = 清掉 `activeLayerId`
 - **文字图层双模态**：未编辑 = 原位图（像素级保真）；`layer.edited` 有值 → **实时 DOM 文本**（原位图隐藏），双击图层原地改字。排版是纯函数 `canvas/textLayout.ts`，**DOM 预览（`LayerGroupNode`）与 `layerMerge` 导出（`canvas/textRender.ts`）必须消费同一份布局**，否则「预览好看、合并走样」。属性面板 = 内容 / 字体族 / 字号 / 字重 / 斜体 / 下划线 / 删除线 / 颜色 / 字间距 / 行高 / 对齐 / 阴影 / 溢出（缩字号 · 换行 · 允许溢出）；**改了文案会把行内 `runs` 混排拍平**（对应关系不可恢复）；「恢复原样」= 清掉 `edited`。**合并 / 拆回节点时文字按「墨迹范围」渲染，不能按图层框裁**（2026-12-12 用户反馈「字体超出框外，合并后超出的文字不见了」）：`layerMerge.renderEditedTextLayer` 返回 `{ canvas, rect }` —— 画布覆盖 `图层框 ∪ 各行行框 ∪ 各段实际宽度` 再加一圈字号余量，`rect` 是它相对图层框左上角的偏移（可为负）；合并按 `rect` 贴图，`layerExplode` 用 `rect` 算新节点比例。**预览与出图必须一致：预览不裁，出图也不裁**
-- **Windows 适配（2026-12-09）**：① 字体目录 `font_dirs()` Windows 分支 = `%SystemRoot%\Fonts`（`SystemRoot` → `WINDIR` → `C:\\Windows` 兜底）+ `%LOCALAPPDATA%\Microsoft\Windows\Fonts`（拿不到按 `%USERPROFILE%\AppData\Local\...` 拼），末尾统一**去重 + 丢弃不存在的目录**；没有 macOS 那种 AssetsV2 按需目录，注册表字体 / `.fon` 不收。② **默认兜底字体不许写死 macOS 的 `PingFang SC`**：统一走 `lib/fonts.defaultRenderFamily()`（Windows `Microsoft YaHei` / macOS `PingFang SC` / 其它 `Noto Sans CJK SC`），`DEFAULT_RENDER_FAMILY` / `localAi.DEFAULT_TEXT_FAMILY` / `TextLayerFields` 三处同源；`lib/textLayout` 兜底栈同时列 `PingFang SC, Microsoft YaHei, Noto Sans CJK SC`
-- **跨平台（2026-12-09，只支持 macOS + Windows）**：① **数据目录**主目录兜底链 Tauri `home_dir()` → `USERPROFILE` → `HOME` → `%LOCALAPPDATA%`（解析不到不许启动失败）；`DESIGN_STUDIO_DATA_DIR` 给相对路径按主目录解析；路径比较一律走 `storage::same_path()`（canonicalize + Windows 忽略大小写），旧目录迁移用它判同目录并**拒绝互相嵌套**；复制目录用 `symlink_metadata` **不跟随符号链接 / junction**。② **模型下载**：`rename` 在 Windows 上目标已存在会报错（Unix 覆盖）→ 统一走 `inference::replace_file()`（先删旧文件 + 重试 5 次），`remove_model` 删除失败也重试。③ **路径校验 / 文件名**：`imageops::is_safe_relative_path` 把 `/` 与 `\` 都当分隔符，拒绝 POSIX 绝对路径 / 盘符 `C:\x` / UNC；`assets::export` 文件名去掉结尾点空格、避开 Windows 保留设备名（`CON`/`PRN`/`AUX`/`NUL`/`COM1-9`/`LPT1-9`）。④ **前端文案**用 `lib/platform.ts` 的 `shortcut()`（macOS `⌘Z`，Windows `Ctrl+Z`），不许写死 `⌘`。⑤ **发版**走 GitHub Actions（`.github/workflows/ci.yml` 校验、`release.yml` 打 tag 出 macOS arm64/x64 + Windows x64 安装包并发 Release）；`package.json` 的 `packageManager` 锁定 pnpm 版本，CI 不猜
 - **本地字体**：WKWebView **没有** `window.queryLocalFonts()`（Chromium 独占），字体族名单必须走 Rust `fonts_list`（`src-tauri/src/fonts/`，自己解析 sfnt `name` / `OS/2` / **`cmap`（format 4 / 12 → `cjk` 标志）**，零新依赖、只读）。**族名分两个字段（2026-12-09 用户反馈「选楷体但页面是黑体」）**：`family` = **渲染用族名**（Rust 侧优先取英文 / 中性语言记录，因为本地化中文名在 WebKit 的 CSS / Canvas 匹配里经常解析不到、会**悄悄回退成系统默认黑体**），`display` = 展示用中文名（下拉显示「中文名（英文名）」、搜索中英文都能命中）。前端 `lib/fonts.ts` 统一走 `resolveRenderFamily()`（本机匹配不到 → `DEFAULT_RENDER_FAMILY`，**绝不原样用未匹配的名字**）并注入给 `lib/textLayout`（`setFontFamilyResolver`，图层 DOM 预览 / 合并导出 / 本地改文字三处同源）；`isFontAvailable()` 用量宽度判断字体是否真的生效，不可用要**如实提示**。**macOS 必须额外扫 `/System/Library/AssetsV2/com_apple_MobileAsset_Font*`（2026-12-09 用户反馈「楷体、华文仿宋明明有、WPS 也能看到」）**：macOS 15+ 的「按需下载」系统字体（楷體-簡/繁、報隸、標楷體、蘭亭黑、隸變、簡宋、华文仿宋 `STFangsong`、华文黑体 `STHeiti`、华文楷体 `STKaiti`、蘋方、行楷…）装在这里，**不在** `/System/Library/Fonts`、`Supplemental`、`/Library/Fonts`、`~/Library/Fonts` 里；Font Book 的「在访达中显示」是灰的（系统不让翻资产文件）但字体确实已装、CoreText 认。`has_cjk()` 按**样本码位**计数（4 个样本命中 ≥2），**不能按 cmap 子表数计数**（很多字体只有 1 个子表，会被整批漏掉）。字体下拉用 `components/ui/SearchableSelect.tsx`（**列表顶部内嵌输入框实时搜索**）且**默认只看中文字体**（`cjk` 为真），否则几百个英文字体没法找。**不做界面导入字体**（2026-12-08 用户要求）：把字体文件放进 `~/.design-studio/fonts/`（可用 `DESIGN_STUDIO_DATA_DIR` 覆盖），**重启软件**后自动出现在列表里（面板上有 tooltip 说明）
   - **在不在列表里 ≠ 能不能画（2026-12-12 实测，别再只信 Rust 列表）**：macOS「按需下载」字体（楷体 / 华文仿宋 / 报隶 / 兰亭黑 / 隶变 / 娃娃体 / 魏碑 / 行楷 / 圆体…）文件就在 AssetsV2 里，**但没有注册进系统字体数据库** —— 本机实测 79 个中文字体只有 24 个 WKWebView 真能画（Canvas 像素哈希与「不存在的字体」完全一致，DOM 同样），其余全是这批。所以可用性必须**单独测**（`useFontsStore.availability`，`isFontAvailable()` 量宽度），面板如实提示、下拉标「不可用」。
   - **解法 = 把字体文件字节喂给 WebView**：`fonts_face_bytes(family)`（Rust 侧按**自己枚举出的族名**查索引返回原始字节，`tauri::ipc::Response`，前端拿不到路径）→ `new FontFace(family, buffer, { weight: "100 900" })` → `document.fonts.add()`。实测 **整个 TTC（Kaiti.ttc 106MB）可直接加载**，不用拆 face。按需加载、只保留最近 3 个（`MAX_LOADED_FACES`，超了 `document.fonts.delete` 并清掉可用性），失败记 `false` 不反复拉。
@@ -108,7 +106,7 @@
 ### 2.3 模型与 features 门控
 
 - 图像模型通过 `features` 声明能力（`text_to_image` `image_to_image` `multi_reference` `sequential` `inpaint_mask` `markup_edit` `instruction_edit` `outpaint` `text_replace` `gif` `svg` `transparent_bg` `high_res_output` `text_render` `character_consistency` `local` `upscale`）
-- **规则**：工具/技能包声明 `requires`；模型选择器只列满足者，不满足者置灰并说明缺少的能力；强行选择则工具入口禁用
+- **规则**：工具声明 `requires`；模型选择器只列满足者，不满足者置灰并说明缺少的能力；强行选择则工具入口禁用
 - `features` 是**开放枚举**，未知值视为「不支持」（保守降级）
 - 模型 catalog **配置驱动、可热更新**（新增/停用模型不发版）
 
@@ -126,13 +124,9 @@
   - **就地改图**：`targetNodeId`（只能是被 `@` 的图片节点）→ `runJob` 替换那张图、旧图进历史、不新增节点；不写就是新增
   - **对话记忆**：每轮带最近 8 条对话 + 上一轮产出的节点（可直接引用，「这张再亮一点」不用重新 `@`）；`store/chat.ts` 的 `recentNodeIds` 管这个
   - **纯文本回答**：问设计建议 / 配色 / 文案时 `actions` 为空、答案写 `reply`（这是正常结果，不是「没有可执行动作」的失败）
-  - **方案确认（AskCard）**：技能包表单提交后先出 3 套视觉方向让用户选（详见 §2.5「方案确认」），选完再写终稿；追问卡（ask）与方向卡共用 `AskCard`，靠 `ask.kind` 区分
+  - **方案确认（AskCard）**：选中技能后先出 3 套视觉方向让用户选（详见 §2.5），选完再按 SOP 规划；追问卡（ask.fields）与方向卡共用 `AskCard`，靠 `ask.kind` 区分
   - **上传入口**：输入框有上传按钮、也支持把图拖进输入框（`chat/uploadImages.ts`：写资产 → 建节点 → 自动 `@`）
   - 默认结果落**新节点**，紧跟最后一个被 `@` 节点右侧（同一行，多张向下排）并避让已有节点
-  - 输入框右下角：模型偏好（Auto / 手动）+ Thinking / Fast；面板顶部：语言模型选择器
-  - **三档自治与默认计划卡已移除**（自创交互，违反对标硬规则）；计划卡只在技能包声明 `approvalGates` 时出现
-  - **Agent 是悬浮浮窗**（渲染在 `.canvas-surface` 内，`data-role="chat-panel"`）：右上角「新建对话 / 隐藏浮窗」；`@` 候选**只有节点**（不列技能包、不列模型）；回显标签**在输入框内**；**点击画布节点不会自动 @**（易误触）
-  - **「Agent」入口在顶栏工具条里、撤销 / 重做之后**（`chat/ChatOpenButton.tsx`，`data-role="chat-open"`，2026-12-08 用户要求；常驻开关，多色渐变图标）——**左侧栏不放 Agent 入口**（左侧栏只有全局导航）；显隐状态**按项目各自记住**（存项目 chat JSON 的 `open`，切项目各自恢复）
   - **模型设置**统一为发送按钮左侧的小图标 → 浮窗（`chat/ModelSettingsPopover.tsx`）：语言模型（含**思考强度五档：极高 / 高 / 中 / 低 / 关，默认「中」**）+ 图片模型；面板顶部**没有**语言模型下拉
   - **思考强度按供应商映射**（`models/reasoning.ts`）：OpenAI `reasoning.effort`（none/low/medium/high，没有 max）、Gemini 3.x `thinkingConfig.thinkingLevel`（3.7/3.8 Flash 不支持 MINIMAL）、方舟 `thinking.type` + `reasoning_effort`、GLM `thinking.type` + `reasoning_effort`（5.3/5.4 不能关闭）、DeepSeek `reasoning.effort`（none/low/high/max，**没有 medium**；Chat 格式用 `thinking.type` + `reasoning_effort`，Anthropic 格式用 `output_config.effort`）、Anthropic `thinking.budget_tokens`（同时抬 `max_tokens`）。拿不到可靠映射就**不发参数**，只靠系统提示里的档位说明
   - **显式选中的模型不许被静默替换**（2026-12-11 用户反馈「我选 deepseek-v4.1-flash，报错却是 gpt-6.2-sol」）：
@@ -146,124 +140,39 @@
 - pi 官方**不做** plan mode / subagent → `@` 提及解析、意图结构化输出与二次校验、追问由我们自建
 - **最小改动原则**：Agent 不得改动用户未提及的内容，不得引用未被 `@` 的节点，不得代替用户画蒙版
 
-### 2.5 技能包
+### 2.5 技能（v2，2026-12-13 重构）
 
-- 声明式文件包：`skills/<id>/skill.yaml` + `SKILL.md`（给 Agent 的补充说明）。
-- **skill.yaml 只有 8 个字段，别再加回来（2026-12-11 用户要求「不需要搞这么多配置」）**：
-  `id` `name` `category` `description` `trigger` `slots` `negative` `promptSpec`。
-  槽位只认 `id / label / type / required / hint / placeholder / options / default / min / max / step / maxCount`。
-  - **已删除**（老包仍能加载，值被忽略 / `never` 并入 `negative`）：`version` `requires` `requiresApp` `askWhen` `selfCheck` `never` `pipeline` `approvalGates` `defaults`，槽位上的 `maxLength` `accept` `filterByFeatures`。
-  - 删它们的理由：审批门（计划卡早已移除）、追问清单 / 自检清单（已被访谈 + `SKILL.md` + 方案确认取代）、流程（没有执行器读）、技能级 defaults（和槽位 `default` 打架）、字长上限（表单已删，只在访谈里莫名报错）。
-  - `normalizeSkillSpec` 对未知字段**一律容忍**，导入老包不会挂；`toSkillYaml` 只写新字段，导出即完成迁移。
-- **全部目录化（2026-12-11 用户要求，标准布局）**：**一个包 = 一个目录**，目录里是 `skill.yaml` + `SKILL.md`（可选 `assets/`）。
-  - 内置 5 个在仓库根 **`skills/<id>/`**（内容文件，改规范不改 TS；Vite 用 `import.meta.glob("?raw")` 打进包，`src/skills/builtinPacks.ts` 用 `src/lib/miniYaml.ts` 解析）；
-  - 用户自建 / 导入的在数据目录 **`~/.design-studio/skills/<id>/`**（Rust `serde_yaml` 解析，`userSkills.load()` 读 `SKILL.md`）；
-  - **启动一次性加载**：`bootstrapProviders()` 里 `setBuiltinPacks(parsePacks(builtinPackFiles()).packs)`，之后全走内存注册表（`builtinSkillSpecs()` / `skillMarkdownOf()`），**不许在渲染/每次对话里重读文件**；同 id 用户包覆盖内置包（便于就地改内置包）。
-  - **`builtinPacks.ts` 不许被 `pnpm verify:*` 间接 import**（`--module commonjs` 下 `import.meta` 不可用）——verify 脚本自己用 fs 读同一批 `skills/*` 再 `setBuiltinPacks`，保证验的就是发出去的文件。
-- 设置页「技能包」页：新建 / 编辑（表单或直接改 YAML）/ 导入 / 导出（单个 `.skill.json`）/ 删除
-- **技能包 = 可填空的提示词规范（2026-12-11 升级为 Lovart 级八段）**：`promptSpec` 固定八段 ——
-  ① 交付物（**画幅写具体像素**，如 3:4 → 1536×2048）+ 安全边距；② **身份真值 / 参考图锚点**（形状 / 颜色色号 / 材质 / 结构 / 包装文字不得改；没图就先钉死真值）；
-  ③ **需求理解**（行业 / 受众 / 用途 / 只讲一个卖点，卖点靠场景讲不靠堆字）；④ 场景与构图（**只给约束不给死版式，要求按行业重新设计**）；
-  ⑤ 光影与材质；⑥ 配色（**写死色号**，不写「高级灰」「中国红」）；⑦ **画面文字逐字渲染**（哪几段、锚点 x/y、字号占画幅比例、颜色对比）；
-  ⑧ 禁止清单。
-  + `trigger`（触发词）+ `negative`（负面清单）+ `SKILL.md`（**给 Agent 的思考顺序 / 何时追问 / 出稿自检**）。
-- **别把版式写死（2026-12-11 用户反馈「约束太多太死，模型没有发挥空间」）**：规范管的是「不能动的东西」（真值、画幅、字、色号、禁止），
-  场景与构图必须留给模型按行业与选定方向设计；**禁止**在规范里写「顶部 16% 利益点条 + 中部 64% + 底部 20%」这类模板分区。
-  **文字排版同样不许写死锚点**（旧的「主标题 y=12%、价格 y=88%」已删）：改为给 2–3 种**可选文字块做法**（缎带横幅 / 立体描边艺术字 / 渐变色条），
-  让模型选一种并写具体，只守「逐字文案、对比 ≥ 4.5:1、缩略图可读、不糊主体关键结构」这几条硬门槛。
-- **别把商业设计手法当禁忌（2026-12-11 用户反馈「技能包出的主图太 low，不如文生图」）**：旧规范写「不要描边发光 / 不要 3D 立体字 / 不铺渐变衬底 /
-  必须留干净文字区 / 至多 3 件道具 / 主体 50%–65%」，等于把电商主图的排版与氛围手法全禁掉，出图必然是「单品 + 大白底 + 裸字」。
-  现行方向：**允许并鼓励**缎带 / 描边艺术字 / 渐变条 / 丰盛堆叠 / 热气油光等转化型手法；`negative` 只保留「改真值 / 错字乱码 / 多余文字与水印 /
-  空荡构图 / 文字被裁切 / 廉价感（糊、脏色、塑料感、AI 涂抹）」。电商包标 **大促转化档 / 品质日常档**，先选档再设计，不许混档。
-- **`SKILL.md` 会进 Agent 上下文**：`skillMarkdownOf(id)`（用户包优先、其次内置），系统提示里带上「怎么想 / 什么时候问 / 怎么自检」。
-- **规范只进 system，绝不直接当图像提示词（2026-12-11 用户实测「技能包出图还不如直接文生图」后定的硬规则，别回退）**：
-  `composeSkillPrompt()` 产出的基底是**给语言模型看的约束清单**（有 `## 一、交付物`、`不许 / 必须` 这类条文），只作为
-  `skillBasePrompt` 进系统提示；`action.prompt` **必须**是模型按规范写出来的**画面描述**（构图 / 光位 / 材质高光 / 道具层次 / 文字块做法）。
-  - 以前的「短于基底一半就 `appendDirection(base, prompt)`」**已删除** —— 那等于把说明书塞给图像模型，画面立刻变僵、变素。
-  - 模型没写 prompt 时才用 `specToPrompt(base)`（去掉段名 / 编号 / 执行要求与禁止清单）兜底；note「模型没写提示词，已用技能包规范压成画面描述兜底」。
-  - 模型漏写槽位里要求逐字出现的文案时，`appendTextLock(prompt, skill, values)` 只补缺的那几段（不重复、不改写），note「补上了规范里要求逐字出现的文案」。
-  - 系统提示里明确写：「不要把段名、编号、『不许 / 必须』的条文抄进 action.prompt」「规范给的视觉手法要选一种写具体，不要降级成裸字 + 素背景」。
-- **技能包一次只出一张图**（2026-12-11 用户反馈「怎么出了 2 张」）：模型偶尔返回两个 `generate` 动作 → `parseIntent` 只留第一个并记 note
-  「技能包一次只出一张图，已忽略多余的生成动作」；`params.count` 由 `clampSkillCount` 收敛 —— 技能包没声明 `count` 数值槽就是 **1**，
-  声明了（如 `style-transfer-series` 的 1–4 张）按用户填的来。
-- **一次对话只允许一个技能包**：技能按钮里选第二个会替换前一个（`store/chat.ts` 的 `addMention`）；只说触发词也会自动选中（`skillByTrigger`，取最长命中）
-- **消息回显只有一条主线（2026-12-11 用户反馈「消息回显非常乱，确认方案后消息是空的」）**：
-  ① 回复正文由**执行卡**承载（`RunCard` 渲染 `data-role="run-reply"`），不再同时 push 一条同样的气泡——同一句话不许回声两遍；
-  出图完成后只 push 一条短消息「已生成 N 个节点」（带 `nodeRefs`）；
-  ② **方案确认不建执行卡**（那段只是「想方向」，`beginDirections` 只设 `busy` + `busyLabel`，结果交给 AskCard）——
-  曾因建卡但卡片不渲染 `reply`，留下一张只有标题的空白卡；
-  ③ 空的执行卡不渲染（无 reply / thinking / actions / notes 且不是 planning 就 `return null`）；
-  ④ 过程提示统一用 `store` 的 `busyLabel`（面板底部一行：`data-role="chat-busy"`），不再各写一句话；
-  ⑤ 技能包表单出现时不再 push「要先确认下面几项」，表单自己带标题与槽位；
-  ⑥ `conversationHistory()` 把最近 3 条执行的 `reply + 动作标题` 补进上下文（回复不再进 `messages`，不能因此丢记忆）。
-  ⑦ **执行卡随对话持久化（2026-12-11 用户反馈「回复刷新后就不见了，只剩已生成 1 个节点」）**：执行卡是 `messages` 表里
-  `kind = "run"` 的一行（`id` 就是 `runId`，`content` 是回复正文，`meta` 是整条 run 的 JSON），`updateRun()` 落 `chat_update_message`，
-  `rowsToState()` 用 `reviveRun()` 还原，把 `planning/running` 标成 `error` 并写明「页面刷新，这次执行已中断」，
-  `recentNodeIds` 从最后一条有产出的 run 里恢复。流式那段 `updateRun(..., { save: false })`，只在最终状态写一次
-  （逐字落盘会把 SQLite 打爆）。
-- **对话数据层 = 标准两张表（2026-12-11 迭代 48，用户拍板，别退回 JSON）**：
-  `conversations(id, project_id, title, settings, created_at, updated_at)` +
-  `messages(id, conversation_id, seq, role, kind, content, mentions, meta, ts)`；
-  `messages.kind` = `text`（气泡）/ `run`（执行卡），`seq` 由**库内一条 SQL** 算 `MAX(seq)+1`（同会话严格有序、无竞态），
-  `role` 只认 `user / agent / system`，两条外键都是 `ON DELETE CASCADE`。`SCHEMA_VERSION = "8"`。
-  - Rust 在 `src-tauri/src/chat/mod.rs`，命令 `chat_list_conversations` / `chat_create_conversation` /
-    `chat_rename_conversation` / `chat_save_conversation_settings` / `chat_delete_conversation` / `chat_messages` /
-    `chat_append_message` / `chat_update_message` / `chat_delete_message`。
-  - 前端适配层 `src/lib/chatDb.ts`：桌面走 IPC，**web 模式（`pnpm dev:web` / 浏览器验收）走内存兜底**，调用方不写 `if (isDesktop())`；
-    同一条对话的写入过 `enqueueChatWrite(key, task)` **串行队列**（append 与 update 是两次调用，不排队会命中「消息不存在」）。
-  - `ChatConversation` 只剩 `{id,title,updatedAt,messageCount}`，正文按需去库里取；`projects.chat` 只存**项目级轻量设置**
-    （`open / effort / llmModelId / imageModelId / conversationId`），保存项目时不再整段重写对话；
-    `projects::delete` / `duplicate` 同步处理会话（删除级联、复制时重建 id）。
-  - **老项目的 `projects.chat` 里那整段 messages/runs 不迁移**（用户明确「历史数据不兼容不迁移」），`hydrate()` 只读轻量设置。
-  - 记忆层（摘要 / 向量召回）**先不做**：上下文仍是「最近 8 条对话 + 上一轮产出节点」，只是从表里取。
-  - **会话标题 = 首条用户消息前 24 字，且必须在 `pushMessage("user", …)` 之前写库（2026-12-12 用户反馈「切换后切换前那条不见了」）**：
-    `ensureConversationTitle()` 靠「还没有用户消息」判断是不是首条，先 push 再调判断恒为真 → 标题永远不落库，
-    历史里全是「新对话」，切走之后两条看起来像同一条。`switchConversation` 切换前也要 `await chatDb.renameConversation()` 归档当前标题。
-    写坏的库由 Rust `chat::backfill_titles()` 自愈（`list_conversations` 读之前跑一次，把 `''` / `新对话` 且有 user 消息的会话按首条正文回填，幂等）。
-  - **切换对话 = 归档 + touch + 重新查列表**：`switchConversation` 先 `flushChatWrites()`，再归档当前标题，再
-    `chatDb.touchConversation(id)`（Rust `chat::touch_conversation` → `chat_touch_conversation` 命令，`updated_at` 取
-    `MAX(now, 表内最大 +1)`，同一毫秒切换也能稳定排到最前），然后重查列表；切换前那条若不在返回结果里，用内存标题 `unshift` 兜底，
-    保证「切走之后仍能在历史里看到它」。恢复有内容的会话**不再前置欢迎语**（欢迎语只给空白对话）。
-- **回车发送必须放过输入法（2026-12-12 用户反馈「中文输入法下回车会触发发送」）**：`chat/MentionInput.tsx` 的 Enter 一律先过
-  `isComposingEnter()` —— `nativeEvent.isComposing` / `keyCode === 229` / `composingRef`（`onCompositionStart` / `onCompositionEnd` 维护）
-  / 「`compositionend` 之后 30ms 内」四道都拦。WebKit 的时序不统一（有时 `compositionend` 先跑完再来一个干净的 Enter），
-  只判 `isComposing` 会漏；`@` 候选列表的 Enter 确认同样要过这道判断。
-- **消息列表滚动跟随（2026-12-11 用户反馈「流式追加时滚动条不跟」）**：`ChatPanel` 的消息容器 `listRef` + `stickRef` ——
-  `onScroll` 里按「距底 < 48px」判断是否贴底，`useEffect([messages, runs, ask?.id, busy, busyLabel])` 里贴底才
-  `scrollTop = scrollHeight`（用户手动往上翻时不拽回来）；新气泡 / 新执行卡出现时把 `stickRef` 重置为 true。
-- **追问必须带上一轮的图（2026-12-11 用户反馈「追问没有以原图为参考，而是新的文生图节点」）**：`runPlan` 里
-  `looksLikeFollowUp(text)` 且这一轮没 `@` 图 → 把 `recentNodeIds` 里仍在画布的图追加成 `node` 提及（`usedMentions`），
-  技能包图片槽空着就用 `defaultSlotValues()` 填进去（`planValues`）；规划结果若仍是 `generate` + 空 inputs，**确定性兜底**
-  改成 `reference-generate` + 上一张图并记 note「延续上一轮：已把上一张图作为参考」。`planIntent` 内部也会用
-  `defaultSlotValues(skill, nodeMentions, ...)` 补图片槽，规范里就不会再写「本次没有提供图片」。
-- **方案确认（2026-12-11 用户要求，对标 Lovart）**：槽位表单提交后先让 LLM 出 **3 套差异明显的视觉方向**
-  （`agent/directions.ts` 的 `proposeDirections`，输出 `{name, summary, treatment}`，`toolId: "skill-directions"`）→ `AskCard`（`kind: "direction"`、标题「方案确认」、每项带一句做法）
-  → 用户选一套 → `runPlan(..., direction)` → `appendDirection()` 把方向**接在规范基底后面**（先规范硬约束、后方向）再出图。
-  **失败 / 没配语言模型就退回直接生成**（绝不能用确认环节卡住出图），但**必须把失败原因说出来**
-  （`proposeDirections` 返回 `{ ok:false, error }`，`beginDirections` 撤掉进度卡后 push 一条「这次没能给你三套方向（原因），直接按规范出图」——
-  只留一句空承诺比报错还糟，2026-12-11 用户反馈「说给三套方向却没给」）；选完方向**不许再弹槽位表单**（`answerAsk` 判 `kind === "direction"` 走 `runPlan`，不走 `send`）。
-  方向解析**两条路**：优先 `{"directions":[…]}` JSON（容忍 ``` 围栏 / 前后脏文本），拿不到就按「1. 方向名 —— 做法」列表兜底（`parseDirectionLines`），
-  两套以下才算没给；出方向超时 **60 秒**（规范本身长，25 秒太紧），超时同样落回直接生成。
-- **访谈取代结构化表单（2026-12-11 用户要求，别回退）**：左下角选技能包 + 写需求（不写也行）→ 直接发送 → LLM 读 `SKILL.md` 与八段规范拆需求 → **缺什么用一张 AskCard 一次列全**（`ask.kind="slot"`、`Ask.fields`、标题「补充信息」），**全部填完点一次「发送」**（`store.answerSlots`），**答案汇总成一条气泡**（多行 `品牌名：xx`），然后直接进方案确认。**不许回到「一题一条消息、答完自动切下一题」**（会把消息流刷成一串小气泡，2026-12-11 用户反馈）。
-  `chat/SkillFormCard.tsx` **已删除**；不许再回到「首轮把所有槽位摊成一张表单」。
-  - 决策在 `agent/slotInterview.ts`：`planSlotQuestions`（LLM 决策，`toolId: "skill-slot-interview"`，失败退回 `fallbackSlotQuestions` —— 必填且没填的非图片槽，最多 3 题）；`parseSlotQuestions` 宽松解析 + 校验 slotId（丢掉 `image` / `images` / `model`）。
-  - **判断「填没填」一律用 `skillPrompt.isEmptySlot`**：`defaultSlotValues` 会给没有默认值的槽位写 `null`，拿 `!== undefined` 当已填会让每题都不问、直接出图（踩过）。
-  - 图片：`@` 的节点直接进图片槽（`replaceImages`）；一张都没有就走文生图（提示词里写【本次没有提供图片】）。**图片槽永不必填、永不追问。**
-  - **用户的回答要发气泡，但只发一条**（`answerSlots` 把全部字段拼成多行一次 push），选定方向也一样把选项发出来 —— 用户要看得见自己说了什么，但不要一题一条。
-  - **消息流必须是一条时间线**（2026-12-11 用户反馈「二次追问跑到上一次回复上面」）：`ChatMessage.ts` 与 `AgentRun.ts` 两边都带 `ts`，`ChatPanel` 用 `useMemo` 合并后按 `ts` 升序渲染；`reviveRuns(raw, afterTs)` 给没有 `ts` 的老数据按「最后一条消息之后」补齐。以前「先 map messages 再 map runs」是两条独立时间线，必然错位。
-  - 答完 / 「跳过补充」→ `beginDirections` 三套方向 → 用户选一套 → `runPlan(..., direction)` 出图；**选完方向不许再弹槽位或表单**。
-- **用户技能包的 `SKILL.md` 会进上下文**（`userSkills.load()` 里读出来；以前恒为空串是 bug）
-- 槽位类型：`image` `images` `text` `longtext` `select` `multiselect` `number` `slider` `size` `color` `boolean` `brand_kit` `model`
-- **槽位展示细节（2026-12-11 用户逐条验收后定稿，别回退）**：
-  ① **单选 / 多选统一为平铺 button**（提问卡里也用同一套 chips：选中主色底 + `aria-pressed`），`select` 没有选项才退回输入框，开关是「是 / 否」两个按钮 —— **不许再用下拉**；
-  ② **没有「模型」槽**：`missingRequiredSlots` / `defaultSlotValues` / `composeSkillPrompt` / 提交校验全部跳过 model；图像模型统一跟对话左下角的设置（`chat.ts` 没有 `skillModelId`）；
-  ③ **输入框要比卡片深一档**（`--surface-app` + `0.5px` 描边），卡片是 `--surface-raised`，否则看不出输入区；
-  ④ **hint 只留 label 后的 ⓘ 小图标**，用 `components/ui/Tooltip` 悬停说明（**不是 Toast**），不把说明常驻在卡片里；图片槽缺省「可以 @ 画布上的节点或上传；都不选就直接文生图」，多选槽缺省「可以多选」；
-  ⑤ **图片槽可以留空**：留空时走文生图，**不要**说「需要产品图」；
-  ⑥ **只选技能包不写需求也能发送**：`MentionInput` 与 `store.send` 都放行，空文本用技能包名字当需求；
-  ⑦ **过程反馈只用面板底部一行**（`data-role="chat-busy"` + `busyLabel`），不要为了「有反应」再 push 说明气泡 —— 消息回显只许一条主线（执行卡的 `run-reply`）。
-- **可拆开看**（非黑盒）、**可自进化**（用户纠正可一键写回）
-- Schema 版本化 + `requires_app`；解析器**容忍未知字段**
+> **一句话**：技能 = 五字段声明 + 一份 `SKILL.md`（SOP）。没有槽位、没有占位符；缺什么由模型读 SOP 后自己问。
+
+- **技能是一级模块**：左侧导航「技能」排在「画布」下面（`skills`）；设置页不再有「技能包」页签。
+- **目录**：内置 18 套在仓库根 `skills/<id>/{skill.yaml,SKILL.md,preview.*}`（`preview` 可缺省，先用分类渐变 + 首字占位）；用户自建在 `~/.design-studio/skills/<id>/`。用户同 id 覆盖内置。
+- **`skill.yaml` 只有 5 个字段**：`id` `name` `category` `description` `trigger`。
+  - `category` 固定五类：`电子商务 / 品牌视觉 / 社交媒体 / 创意风格 / 其它`（不允许自定义，未知归「其它」）。
+  - **不再有** `slots` `negative` `promptSpec` `version` `pipeline` 等字段；老包读取时把这些内容兜底拼进内存里的 `SKILL.md`（不自动改盘）。
+- **`SKILL.md` 固定五段**：① 目标 ② SOP ③ 本品类硬约束 ④ 缺什么就问 ⑤ 出稿自检。
+  - **不写像素表 / 分辨率规则 / 通用禁止**：这些由 `src/agent/standards.ts` 的 `standardsBlock()` 统一注入系统提示。
+  - **不写 `{{占位符}}`**：SOP 是给模型读的自然语言；需要的信息由模型输出 `ask.fields` 收集。
+  - 不写死版式（不规定「顶部 16% + 中部 64%」），只给可选做法与硬门槛。
+- **Agent 链路**：
+  - 系统提示结构 = 角色 → 可用工具 → 被提及节点 → 提示词节点 → 最近对话 → **技能 SOP（SKILL.md，截断 4000 字）** → **标准参数与硬门槛** → 本次输入（答案 / 参考图）→ 已选方向 → 输出格式 → 规则。
+  - **Ask 由模型生成**：`ask: { title, fields: [{ id, label, type, required?, options?, placeholder?, hint? }] }`，`type` 白名单 `text / longtext / number / boolean / color / select / multiselect`；`image / model` 类字段一律丢弃（图片走 `@`，模型走对话设置）；最多 6 个字段。
+  - 答案汇总进 `SkillAnswers`（`Record<string,string|string[]>`），由 `answersBlock()` 拼成「- 标签：值」注入下一轮。
+  - 技能对话一次只出一张图（`params.count` 固定 1，多余动作丢弃）。
+- **技能页 UI**（`src/views/SkillsView.tsx`）：
+  - 顶栏：搜索（名称 / 描述 / 触发词）、导入（JSON bundle）、「自定义技能」。
+  - 分类 chips 带数量；网格卡片 = 4:3 预览 + 名称 + 两行描述 + 内置 / 我的徽标；点卡片看详情，hover「使用」= 挂到对话并回画布。
+  - 详情 Sheet：预览大图、声明、`SKILL.md` 原文、使用 / 编辑（我的）/ 复制为我的（内置）/ 导出 / 删除（内置不可删）。
+  - 编辑器（右侧 Sheet）：左列基本信息 + 预览图（上传自动压到长边 640 的 webp；或默认图像模型生成 4:3）；右列一句话需求 → 默认语言模型起草 SOP；保存只写五字段 YAML + `SKILL.md` + `preview.*`。
+- **数据层**：
+  - 纯函数 `skillYaml.ts`：`normalizeSkillSpec`（只留 5 字段）、`toSkillYaml`（只写 5 字段）、`legacySkillMarkdown`（老包兜底）、`SKILL_MD_TEMPLATE`、`skillMarkdownGuide()`。
+  - `skillCategories.ts`：固定分类、`normalizeCategory`、`categoryRank`。
+  - `skillCatalog.ts`：`catalogSkills / catalogSkill / catalogByCategory / searchSkills / categoryCounts / previewUrlOf`（用户同 id 覆盖内置；排序按分类 + 中文名）。
+  - `builtinPacks.ts`：`import.meta.glob` 同时收 `skill.yaml`、`SKILL.md`、`preview.{webp,png,jpg,jpeg}`（`?url`）。
+  - `userSkills.ts`：`save(id, yaml, markdown, preview?)`（`undefined` = 不动、`null` = 删除）、`loadUserSkillPreview()`（模块级 objectURL 缓存）。
+  - Rust `src-tauri/src/skills/mod.rs`：`SkillFile` 带 `preview`，`write(... preview, drop_preview)` 只在「给新图 / 显式删除」时动 `preview.*`（`None + 不删 = 保留`）；`preview(root,id)` 只读返回 `{mime,bytes_base64}`。
+  - 命令：`skill_write`（`previewBase64 / previewMime / dropPreview`）、`skill_preview`；`ipc.skillWrite` / `ipc.skillPreview`。
+- **能力边界**：技能包不是执行器，只是 SOP；所有生成仍走 `generate / reference-generate`，扩图 / 改字 / 抠图 / 高清化等由用户在画布节点上操作。
+- **验收**：`npm run verify:agent` 覆盖五字段归一化、老包兜底、18 套内容规范（5 键 / 五段 / 无占位符 / 无像素表）、标准参数、`parseAskFields` 与 `answersBlock`；`cargo test skills` 覆盖预览读写与旧 bundle 导入。
 
 ### 2.6 改文字（亮点功能，双轨）
 
@@ -301,7 +210,6 @@
     只改文案 / 样式后「重新应用」秒回；只有**新增 / 删掉已应用的行**（行框集合变了）才必须重新擦，此时面板要有转圈提示
   - **行高 / 对齐 / 多行不做**（AI6-b）：要动到擦除蒙版范围，会破坏「文字以外像素不动」
 - 三级降级：L1 本地重渲染 → L2 云重绘 → L3 手动框选
-- 验收分阶段 M1~M5 逐步调优，V1 不一次性承诺保真度
 
 ### 2.7 本地模型
 
@@ -512,7 +420,6 @@ cd src-tauri && cargo clippy  # Rust lint
 | 尺寸跟原图走 = 三个任务 | `size_follows_source` 只给**改文字 / 指令改图 / 贴纸提取**（2026-12-09 用户追问「拖出来的节点都是 1:1」）：这三个任务既没有面板尺寸也没有蒙版，preflight 会用缺省比例把请求定成 1:1（2048×2048 / 1024×1024），9:16 的原图改完会变方；**生图 / 参考生图 / 扩图绝不能带这个标记**（尺寸由面板比例、扩图弹窗目标画幅决定）。`NodeInspector.FOLLOWS_SOURCE_TOOLS` 在面板上提示「出图尺寸跟随原图」 |
 | 占位比例跟原图走 | **所有「以图为输入」的任务节点**（`sourceType === "image" && usesImage`）空节点占位都继承原图比例；**占位只是显示**，出图后卡片按真实图片比例重算 —— 不要因为占位同形就以为出图尺寸也跟原图（参考生图 / 扩图 / GIF / 图层分离仍由面板、扩图弹窗、帧尺寸决定） |
 | 尺寸读不到就不编 | **任何「尺寸跟着图片走」的链路，读不到尺寸一律放弃跟随 / 如实报错，绝不编一个尺寸**：① 读 `ImageBitmap` 宽高必须在 `close()` **之前**（关闭后变 0，0×0 进 `resolveTarget` 会算出 `NaNxNaN`）；② `resolveTarget` 对 0 / 负数 / NaN 一律返回 0×0，调用方看到非正数必须放弃；③ 首图显示尺寸统一走 `alignOverlay.readDisplaySize`（带蒙版 / 标注层的编辑与改文字共用；`imageOrientation: "none"` 不支持时按显示尺寸兜底，否则整段对齐会放弃 → 云端 400 `invalid_image_size`）；④ 面板自定义像素输入遇到 NaN 直接忽略（`NodeInspector.setPixels`），`sanitizeNodes` 载入时丢掉解析不了的 `size` / `target_size` / `resolution`（老项目自愈）；⑤ 不许用 `?? 1024` 之类的假尺寸兜底（本地改文字面板、图层文字分离底图尺寸已改成如实报错） |
-| 本地推理不占主线程 | **所有走本地模型 / 本地图像处理的命令必须跑在阻塞线程池**（`#[tauri::command] pub async fn` + `tauri::async_runtime::spawn_blocking`）：Tauri 的**同步命令会占住主线程** → 界面转圈、点不动，云模型那种「执行中」效果根本画不出来（2026-12-09 用户反馈「用本地模型的工具都卡住、鼠标打转」）。`local_infer`（LaMa / Real-ESRGAN / BiRefNet / PP-OCR）与 `image_op` 已改；**新增重活命令一律照此办理**。前端同理：大 canvas 导出 PNG 统一走 `localAi.canvasToPngBytes`（`toBlob` 异步编码），**不要**用同步的 `toDataURL` |
 
 ---
 
@@ -524,7 +431,7 @@ cd src-tauri && cargo clippy  # Rust lint
 |---|---|---|
 | `ModelProvider` | 接入 LLM / 图像模型 / 本地模型 | `id` `kind` `listModels()` `capabilities()` `invoke()` |
 | `ToolProvider` | 提供工具（AI / 本地 AI / 图像处理） | `id` `listTools()` `requires`（features）`execute()` |
-| `SkillProvider` | 提供技能包 | `id` `listSkills()` `loadSkill()` `validateSlots()` |
+| `SkillProvider` | 提供技能声明 | `id` `listSkills()` `loadSkill()` |
 
 **统一约定**
 - 每个 Provider 自带 `id` / `version` / `capabilities`，注册进 `registry`
