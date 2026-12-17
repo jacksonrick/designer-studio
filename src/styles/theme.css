@@ -221,6 +221,76 @@ select {
 }
 
 /* ============================================================
+   滑块（Slider 组件）：原生 range 自绘
+   - 进度用组件写入的 `--pct` 驱动 track 渐变，颜色跟随主题 accent / border
+   - 只过渡 thumb 的 transform（硬规则：只动画 transform / opacity）
+   ============================================================ */
+input[type="range"].ds-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].ds-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--accent) 0%,
+    var(--accent) var(--pct, 50%),
+    var(--border-strong) var(--pct, 50%),
+    var(--border-strong) 100%
+  );
+}
+
+input[type="range"].ds-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 50%;
+  border: none;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  transition: transform 120ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+input[type="range"].ds-slider:not(:disabled):active::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+
+input[type="range"].ds-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border-strong);
+}
+
+input[type="range"].ds-slider::-moz-range-progress {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+input[type="range"].ds-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: none;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+input[type="range"].ds-slider:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* ============================================================
    Base
    ============================================================ */
 * {

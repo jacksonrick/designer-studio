@@ -1,15 +1,19 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FolderOpen, Loader2, Upload, X } from "lucide-react";
 import { registry } from "../providers";
 import type { ToolInputField, ToolSpec } from "../providers/types";
 import { ipc, isDesktop, type AssetInfo } from "../lib/ipc";
-import { markAssetsInternal, putAsset } from "../lib/assets";
+import { assetDataUrl, markAssetsInternal, putAsset } from "../lib/assets";
 import { useSettingsStore } from "../store/settings";
 import { AssetThumb } from "../canvas/AssetThumb";
 import { formatDuration } from "../lib/util";
 import { assetLabel, formatBytes, formatOf } from "../lib/format";
 import { AssetPickerModal } from "./assets/AssetPickerModal";
 import { readLocalImages, useNativeFileDrop, type NativeDropPoint } from "../lib/nativeFileDrop";
+import { ButtonGroup } from "../components/ui/ButtonGroup";
+import { Slider } from "../components/ui/Slider";
+import { ToolPreview } from "./toolbox/ToolPreview";
+import { clampCropRect, computeResizeTarget, readCropRect, resizeBounds } from "./toolbox/previewMath";
 
 const INPUT_STYLE: React.CSSProperties = {
   background: "var(--surface-control)",
@@ -17,12 +21,25 @@ const INPUT_STYLE: React.CSSProperties = {
   border: "0.5px solid var(--border-subtle)",
 };
 
+/** 带实时预览区的工具（预览都只取第一张已选图片；调整大小不预览，只显示输出尺寸） */
+const PREVIEW_TOOLS = new Set(["crop", "rotate", "watermark", "color-adjust"]);
+const CROP_BOX_KEYS = new Set(["x", "y", "width", "height"]);
+const CROP_BOX_LABELS: Record<string, string> = { x: "X", y: "Y", width: "宽", height: "高" };
+
 /** 已选文件（工具箱里的展示单元） */
 interface PickedFile {
   hash: string;
   name: string;
   bytes: number;
   mime: string;
+}
+
+function numOr(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function numOrEmpty(value: unknown): number | "" {
+  return typeof value === "number" && Number.isFinite(value) ? value : "";
 }
 
 function defaultInput(tool: ToolSpec): Record<string, unknown> {
@@ -49,8 +66,12 @@ function toPicked(info: AssetInfo, fallbackName?: string): PickedFile {
  * 工具箱：只放纯本地图像处理（转换 / 压缩 / 缩放 / 裁剪 / 旋转 / 色彩 / 水印）。
  * AI 能力不在这里——它们在画布的节点工具条、拖线菜单与底部输入框上。
  *
- * 每个小工具共用同一套文件选择：拖入 / 导入本地文件，或从素材库模态窗多选；
- * **多选即批处理**（逐个文件跑同一工具），所以不再有单独的「批量处理」工具。
+ * - 参数控件统一用按钮组（`ButtonGroup`，单选按钮样式，不用下拉）与滑块（`Slider`）；
+ * - 裁剪 / 旋转翻转 / 水印 / 色彩调整右侧带实时预览区（只预览第一张），参数与预览各占 50%；
+ * - 调整大小不带预览区，参数区显示输出尺寸；
+ * - 裁剪在预览里用鼠标拖动手柄 / 拖动整个框完成，支持任意大小与方向。
+ * - 每个小工具共用同一套文件选择：拖入 / 导入本地文件，或从素材库模态窗多选；
+ *   **多选即批处理**（逐个文件跑同一工具），所以不再有单独的「批量处理」工具。
  */
 export function ToolboxView() {
   const tools = useMemo(
@@ -68,14 +89,45 @@ export function ToolboxView() {
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  /** 第一张原图的自然尺寸（调整大小的滑块上限与宽高缺省 / 裁剪夹紧 / 水印排版用） */
+  const [firstSize, setFirstSize] = useState<{ width: number; height: number } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   /** 文件拖放区：桌面端拖放走原生事件，用它判断落点是否在区内 */
   const zoneRef = useRef<HTMLDivElement>(null);
 
   const tool = tools.find((t) => t.id === selectedId) ?? null;
+  const first = picked[0] ?? null;
+  const previewable = !!tool && PREVIEW_TOOLS.has(tool.id);
 
   /** 输出目录：处理结果必须落到用户指定的位置 */
   const downloadDir = useSettingsStore((s) => s.downloadDir);
+
+  /* 第一张原图的自然尺寸：调整大小没有预览区，尺寸由这里自己读（其余工具预览也会用同一尺寸） */
+  useEffect(() => {
+    const hash = first?.hash;
+    setFirstSize(null);
+    if (!hash) return;
+    let cancelled = false;
+    void assetDataUrl(hash)
+      .then((url) => {
+        if (cancelled) return;
+        const image = new Image();
+        image.decoding = "async";
+        image.onload = () => {
+          if (cancelled) return;
+          if (image.naturalWidth > 0 && image.naturalHeight > 0) {
+            setFirstSize({ width: image.naturalWidth, height: image.naturalHeight });
+          }
+        };
+        image.src = url;
+      })
+      .catch(() => {
+        /* 读不出尺寸时保持空：滑块走兜底上限，提交像素模式由后端兜底 */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [first?.hash]);
 
   function selectTool(id: string) {
     const t = tools.find((x) => x.id === id);
@@ -84,6 +136,57 @@ export function ToolboxView() {
     // 只重置参数；已选文件跨工具保留（同一个文件常要连着跑几步）
     setInputs(defaultInput(t));
     setResult(null);
+  }
+
+  /** 预览把鼠标交互的结果（裁剪框 / 像素默认宽高）写回参数 */
+  function patchInputs(patch: Record<string, unknown>) {
+    setInputs((prev) => ({ ...prev, ...patch }));
+  }
+
+  /** 更新单个参数；切换调整大小的「方式」时把数值重置为对应的合理默认 */
+  function updateField(key: string, value: unknown) {
+    setInputs((prev) => {
+      const next: Record<string, unknown> = { ...prev, [key]: value };
+      if (tool?.id === "resize" && key === "mode") {
+        if (value === "scale") next.value = 50;
+        else if (value === "longest") next.value = 1920;
+        else if (value === "pixel" && firstSize) {
+          // 按像素模式：宽高缺省时用原图尺寸（没有预览区，不能依赖预览回填）
+          if (typeof next.width !== "number" || next.width < 1) next.width = firstSize.width;
+          if (typeof next.height !== "number" || next.height < 1) next.height = firstSize.height;
+        }
+      }
+      return next;
+    });
+  }
+
+  /* 调整大小·按像素：宽高还没填时用第一张原图的尺寸补上 */
+  useEffect(() => {
+    if (tool?.id !== "resize" || String(inputs.mode ?? "longest") !== "pixel" || !firstSize) return;
+    const hasW = typeof inputs.width === "number" && inputs.width >= 1;
+    const hasH = typeof inputs.height === "number" && inputs.height >= 1;
+    if (hasW && hasH) return;
+    setInputs((prev) => ({
+      ...prev,
+      width: typeof prev.width === "number" && prev.width >= 1 ? prev.width : firstSize.width,
+      height: typeof prev.height === "number" && prev.height >= 1 ? prev.height : firstSize.height,
+    }));
+  }, [tool?.id, inputs.mode, inputs.width, inputs.height, firstSize]);
+
+  /** 裁剪框数值输入：夹回图片范围内（位置 ≥ 0、宽高 ≥ 1） */
+  function updateCropNumber(key: "x" | "y" | "width" | "height", raw: string) {
+    if (raw.trim() === "") return;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return;
+    setInputs((prev) => {
+      if (!firstSize) {
+        const min = key === "x" || key === "y" ? 0 : 1;
+        return { ...prev, [key]: Math.max(min, Math.round(n)) };
+      }
+      const rect = readCropRect(prev, firstSize.width, firstSize.height);
+      const clamped = clampCropRect({ ...rect, [key]: n }, firstSize.width, firstSize.height);
+      return { ...prev, x: clamped.x, y: clamped.y, width: clamped.width, height: clamped.height };
+    });
   }
 
   /** 导入本地文件（按钮或拖入），写入素材库后加入已选 */
@@ -170,6 +273,21 @@ export function ToolboxView() {
       setResult({ ok: false, text: "先导入或从素材库选择至少一个文件" });
       return;
     }
+    // 裁剪始终按「像素框」提交：比例锁定只是预览里的交互约束，用户拖过的位置要被采纳
+    let payloadInputs: Record<string, unknown> = { ...inputs };
+    if (tool.id === "crop") {
+      if (!firstSize) {
+        setResult({ ok: false, text: "预览图还在加载，请稍候再运行" });
+        return;
+      }
+      const rect = clampCropRect(readCropRect(inputs, firstSize.width, firstSize.height), firstSize.width, firstSize.height);
+      payloadInputs = { ...payloadInputs, ratio: "free", ...rect };
+    }
+    if (tool.id === "resize" && String(inputs.mode ?? "longest") === "pixel") {
+      const w = numOr(inputs.width, firstSize?.width ?? 0);
+      const h = numOr(inputs.height, firstSize?.height ?? 0);
+      if (w >= 1 && h >= 1) payloadInputs = { ...payloadInputs, width: w, height: h };
+    }
     const dir = downloadDir || (await ipc.defaultDownloadDir());
     if (!dir) {
       setResult({ ok: false, text: "请在设置中配置默认下载路径" });
@@ -182,7 +300,7 @@ export function ToolboxView() {
       const r = await executor.execute(
         tool.id,
         {
-          ...inputs,
+          ...payloadInputs,
           files: picked.map((p) => p.hash),
           // 只用来给产物起可读文件名（`原文件名-工具名.扩展名`），不参与处理参数
           fileNames: picked.map((p) => p.name),
@@ -222,12 +340,130 @@ export function ToolboxView() {
     }
   }
 
+  /** 字段标签：调整大小 / 裁剪按当前模式给更直白的名字 */
+  function fieldLabel(field: ToolInputField): string {
+    if (tool?.id === "resize" && field.key === "value") {
+      return String(inputs.mode ?? "longest") === "scale" ? "缩放比例" : "最长边";
+    }
+    return field.label;
+  }
+
+  /** 按工具过滤掉当前模式用不到的字段（调整大小：像素模式不要「数值」，其它模式不要宽高） */
+  function visibleFields(): ToolInputField[] {
+    if (!tool) return [];
+    const fields = tool.inputs.filter((f) => f.type !== "assets");
+    if (tool.id === "resize") {
+      const mode = String(inputs.mode ?? "longest");
+      return fields.filter((f) => {
+        if (f.key === "width" || f.key === "height") return mode === "pixel";
+        if (f.key === "value") return mode !== "pixel";
+        return true;
+      });
+    }
+    return fields;
+  }
+
   function renderField(field: ToolInputField) {
+    if (!tool) return null;
     const value = inputs[field.key];
     const common = {
-      className: "rounded-[8px] px-2 py-1.5 text-[13px] leading-[18px]",
+      className: "rounded-[8px] px-2 text-[13px] leading-[18px]",
       style: INPUT_STYLE,
     };
+
+    /* 下拉统一改成 Button 样式的单选按钮组 */
+    if (field.type === "select") {
+      return (
+        <ButtonGroup
+          ariaLabel={field.label}
+          dataRole={`field-${field.key}`}
+          options={(field.options ?? []).map((o) => ({ label: o.label, value: o.value }))}
+          value={typeof value === "string" ? value : String(field.default ?? "")}
+          onChange={(v) => updateField(field.key, v)}
+        />
+      );
+    }
+
+    /* 格式转换 / 压缩：质量用滑块 */
+    if ((tool.id === "convert" || tool.id === "compress") && field.key === "quality") {
+      return (
+        <Slider
+          ariaLabel={field.label}
+          dataRole="field-quality"
+          min={1}
+          max={100}
+          step={1}
+          value={numOr(value, 70)}
+          onChange={(v) => updateField("quality", v)}
+        />
+      );
+    }
+
+    /* 调整大小：数值 / 宽 / 高全部用滑块 */
+    if (tool.id === "resize") {
+      const bounds = resizeBounds(firstSize?.width ?? 1024, firstSize?.height ?? 1024);
+      if (field.key === "value") {
+        const isScale = String(inputs.mode ?? "longest") === "scale";
+        return (
+          <Slider
+            ariaLabel={fieldLabel(field)}
+            dataRole="field-value"
+            min={1}
+            max={isScale ? 800 : bounds.longestMax}
+            step={1}
+            value={numOr(value, isScale ? 50 : 1920)}
+            unit={isScale ? "%" : "px"}
+            onChange={(v) => updateField("value", v)}
+          />
+        );
+      }
+      if (field.key === "width" || field.key === "height") {
+        const isWidth = field.key === "width";
+        return (
+          <Slider
+            ariaLabel={fieldLabel(field)}
+            dataRole={`field-${field.key}`}
+            min={1}
+            max={isWidth ? bounds.widthMax : bounds.heightMax}
+            step={1}
+            value={numOr(value, isWidth ? firstSize?.width ?? 1024 : firstSize?.height ?? 1024)}
+            unit="px"
+            onChange={(v) => updateField(field.key, v)}
+          />
+        );
+      }
+    }
+
+    /* 水印：不透明度用滑块 */
+    if (tool.id === "watermark" && field.key === "opacity") {
+      return (
+        <Slider
+          ariaLabel={field.label}
+          dataRole="field-opacity"
+          min={0}
+          max={100}
+          step={1}
+          value={numOr(value, 40)}
+          unit="%"
+          onChange={(v) => updateField("opacity", v)}
+        />
+      );
+    }
+
+    /* 色彩调整：四个参数全部用滑块 */
+    if (tool.id === "color-adjust" && field.type === "number") {
+      return (
+        <Slider
+          ariaLabel={field.label}
+          dataRole={`field-${field.key}`}
+          min={-100}
+          max={100}
+          step={1}
+          value={numOr(value, 0)}
+          onChange={(v) => updateField(field.key, v)}
+        />
+      );
+    }
 
     switch (field.type) {
       case "longtext":
@@ -236,8 +472,9 @@ export function ToolboxView() {
             rows={2}
             value={typeof value === "string" ? value : ""}
             placeholder={field.placeholder}
-            onChange={(e) => setInputs((s) => ({ ...s, [field.key]: e.target.value }))}
+            onChange={(e) => updateField(field.key, e.target.value)}
             {...common}
+            className={`${common.className} py-1.5`}
           />
         );
       case "number":
@@ -248,39 +485,70 @@ export function ToolboxView() {
             max={field.max}
             step={field.step}
             value={typeof value === "number" ? value : ""}
-            onChange={(e) =>
-              setInputs((s) => ({ ...s, [field.key]: e.target.value === "" ? "" : Number(e.target.value) }))
-            }
+            onChange={(e) => updateField(field.key, e.target.value === "" ? "" : Number(e.target.value))}
             {...common}
           />
-        );
-      case "select":
-        return (
-          <select
-            value={typeof value === "string" ? value : ""}
-            onChange={(e) => setInputs((s) => ({ ...s, [field.key]: e.target.value }))}
-            {...common}
-          >
-            {(field.options ?? []).map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
         );
       default:
         return (
           <input
+            type="text"
             value={typeof value === "string" ? value : ""}
             placeholder={field.placeholder}
-            onChange={(e) => setInputs((s) => ({ ...s, [field.key]: e.target.value }))}
+            onChange={(e) => updateField(field.key, e.target.value)}
             {...common}
           />
         );
     }
   }
 
+  /** 裁剪框的 4 个数值（与预览里的拖动实时同步） */
+  function renderCropBox() {
+    const keys = ["x", "y", "width", "height"] as const;
+    return (
+      <div className="mt-1.5 flex flex-col gap-1.5">
+        <div className="grid grid-cols-4 gap-2">
+          {keys.map((k) => (
+            <label key={k} className="flex min-w-0 flex-col gap-1">
+              <span className="text-[12px] leading-[16px]" style={{ color: "var(--text-tertiary)" }}>
+                {CROP_BOX_LABELS[k]}
+              </span>
+              <input
+                type="number"
+                min={k === "x" || k === "y" ? 0 : 1}
+                step={1}
+                value={numOrEmpty(inputs[k])}
+                placeholder={k === "x" || k === "y" ? "0" : "自动"}
+                aria-label={`裁剪框 ${CROP_BOX_LABELS[k]}`}
+                data-role={`crop-field-${k}`}
+                onChange={(e) => updateCropNumber(k, e.target.value)}
+                className="w-full rounded-[8px] px-1.5 text-center text-[12px] leading-[16px] tabular-nums"
+                style={INPUT_STYLE}
+              />
+            </label>
+          ))}
+        </div>
+        <p className="text-[12px] leading-[16px]" style={{ color: "var(--text-tertiary)" }}>
+          拖动框内移动，拖动手柄调整大小；选「自由」可裁成任意尺寸与方向。
+        </p>
+      </div>
+    );
+  }
+
   const pickedHashes = useMemo(() => picked.map((p) => p.hash), [picked]);
+
+  /** 调整大小没有预览区，在参数区显示目标输出尺寸 */
+  const resizeTarget =
+    tool?.id === "resize" && firstSize
+      ? computeResizeTarget(
+          firstSize.width,
+          firstSize.height,
+          String(inputs.mode ?? "longest"),
+          inputs.value,
+          inputs.width,
+          inputs.height,
+        )
+      : null;
 
   return (
     <div className="flex h-full w-full">
@@ -315,7 +583,7 @@ export function ToolboxView() {
 
       <div className="min-w-0 flex-1 overflow-y-auto p-4">
         {tool && (
-          <div className="flex max-w-[680px] flex-col gap-4">
+          <div className={`flex w-full flex-col gap-4 ${previewable ? "" : "max-w-[680px]"}`}>
             <header>
               <h2 className="text-[17px] leading-[22px] font-semibold">{tool.displayName}</h2>
               <p className="mt-1 text-[13px] leading-[18px]" style={{ color: "var(--text-secondary)" }}>
@@ -457,74 +725,105 @@ export function ToolboxView() {
               )}
             </section>
 
-            {/* 工具参数 */}
-            <section
-              className="rounded-[12px] p-3"
-              style={{
-                background: "var(--surface-raised)",
-                border: "0.5px solid var(--border-subtle)",
-              }}
+            {/* 参数 + 预览（预览工具：左参数右预览，各占 50%；其余单列） */}
+            <div
+              className={
+                previewable
+                  ? "grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
+                  : "flex flex-col gap-4"
+              }
             >
-              <div className="flex flex-col gap-3">
-                {tool.inputs
-                  .filter((field) => field.type !== "assets")
-                  .map((field) => (
-                    <div key={field.key} className="flex flex-col gap-1">
-                      <label className="text-[13px] leading-[18px]">
-                        {field.label}
-                        {field.required && (
-                          <span style={{ color: "var(--status-danger)" }} aria-hidden>
-                            {" "}
-                            *
+              {/* 工具参数 */}
+              <section
+                className="min-w-0 rounded-[12px] p-3"
+                style={{
+                  background: "var(--surface-raised)",
+                  border: "0.5px solid var(--border-subtle)",
+                }}
+              >
+                <div className="flex flex-col gap-3">
+                  {visibleFields().map((field) => {
+                    if (tool.id === "crop" && CROP_BOX_KEYS.has(field.key)) return null;
+                    return (
+                      <div key={field.key} className="flex flex-col gap-1">
+                        <label className="text-[13px] leading-[18px]">
+                          {fieldLabel(field)}
+                          {field.required && (
+                            <span style={{ color: "var(--status-danger)" }} aria-hidden>
+                              {" "}
+                              *
+                            </span>
+                          )}
+                        </label>
+                        {renderField(field)}
+                        {tool.id === "crop" && field.key === "ratio" && renderCropBox()}
+                        {field.hint && (
+                          <span className="text-[12px] leading-[16px]" style={{ color: "var(--text-tertiary)" }}>
+                            {field.hint}
                           </span>
                         )}
-                      </label>
-                      {renderField(field)}
-                      {field.hint && (
-                        <span className="text-[12px] leading-[16px]" style={{ color: "var(--text-tertiary)" }}>
-                          {field.hint}
-                        </span>
-                      )}
-                    </div>
-                  ))}
-              </div>
+                      </div>
+                    );
+                  })}
+                </div>
 
-              <div className="mt-3 flex items-center justify-end gap-3">
-                {progress && (
-                  <span className="text-[12px] leading-[16px]" style={{ color: "var(--text-tertiary)" }}>
-                    {progress}
-                  </span>
+                {resizeTarget && firstSize && (
+                  <p
+                    className="mt-3 text-[12px] leading-[16px]"
+                    data-role="resize-output"
+                    style={{ color: "var(--text-tertiary)" }}
+                  >
+                    输出尺寸：{resizeTarget.width} × {resizeTarget.height} px（原图 {firstSize.width} ×{" "}
+                    {firstSize.height}）
+                  </p>
                 )}
-                <button
-                  type="button"
-                  onClick={() => void run()}
-                  disabled={running || picked.length === 0 || !downloadDir}
-                  title={downloadDir ? undefined : "请在设置中配置默认下载路径"}
-                  className="flex h-[32px] items-center gap-1.5 rounded-[8px] px-3 text-[13px] font-medium disabled:opacity-40"
-                  style={{ background: "var(--accent)", color: "var(--accent-text)" }}
-                >
-                  {running && <Loader2 size={15} className="animate-spin" aria-hidden />}
-                  <span>
-                    {running
-                      ? "处理中…"
-                      : !downloadDir
-                        ? "先设置下载路径"
-                        : picked.length > 1
-                          ? `批量处理 ${picked.length} 个文件`
-                          : "运行"}
-                  </span>
-                </button>
-              </div>
 
-              {result && (
-                <p
-                  className="mt-3 text-[12px] leading-[16px]"
-                  style={{ color: result.ok ? "var(--status-success)" : "var(--status-danger)" }}
-                >
-                  {result.text}
-                </p>
+                <div className="mt-3 flex items-center justify-end gap-3">
+                  {progress && (
+                    <span className="text-[12px] leading-[16px]" style={{ color: "var(--text-tertiary)" }}>
+                      {progress}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void run()}
+                    disabled={running || picked.length === 0 || !downloadDir}
+                    title={downloadDir ? undefined : "请在设置中配置默认下载路径"}
+                    className="flex h-[32px] items-center gap-1.5 rounded-[8px] px-3 text-[13px] font-medium disabled:opacity-40"
+                    style={{ background: "var(--accent)", color: "var(--accent-text)" }}
+                  >
+                    {running && <Loader2 size={15} className="animate-spin" aria-hidden />}
+                    <span>
+                      {running
+                        ? "处理中…"
+                        : !downloadDir
+                          ? "先设置下载路径"
+                          : picked.length > 1
+                            ? `批量处理 ${picked.length} 个文件`
+                            : "运行"}
+                    </span>
+                  </button>
+                </div>
+
+                {result && (
+                  <p
+                    className="mt-3 text-[12px] leading-[16px]"
+                    style={{ color: result.ok ? "var(--status-success)" : "var(--status-danger)" }}
+                  >
+                    {result.text}
+                  </p>
+                )}
+              </section>
+
+              {previewable && (
+                <ToolPreview
+                  toolId={tool.id}
+                  first={first ? { hash: first.hash, name: first.name } : null}
+                  inputs={inputs}
+                  onPatch={patchInputs}
+                />
               )}
-            </section>
+            </div>
           </div>
         )}
       </div>

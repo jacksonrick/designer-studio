@@ -98,7 +98,8 @@
   面板底栏「生成」旁有「涂抹 / 圈注」按钮 → 打开 `MaskPainter`（**只负责画**：撤销 / 清空 / 取消 / 完成）→ 点「完成」把蒙版 / 标注层存成资产写进任务节点 `data.paint` 后关窗 →
   再点面板「生成」（`runJob` 由面板发起，提示词 / 模型 / **params** 都取任务节点；框选坐标在模型支持 `interactive_edit` 时追加 `<bbox>`）。
   未涂抹时「生成」置灰并提示；重新打开画笔会载入上一次的结果，「取消」不写回。扩图同理（见下条）。本地改文字是**吸附在节点右侧的侧边面板**（`TextReplacePanel`，2026-12-09 起不再弹窗）
-- **扩图也是「弹窗调整 → 面板生成」**（2026-12-08 用户要求，和涂抹同一套）：面板底栏「生成」旁有「调整 / 重新调整」按钮 → 打开 `OutpaintDialog`（原图居中 + 四周虚线画框，**只负责拖**：重置 / 取消 / 完成）→ 点「完成」把画框（原图像素，`data.outpaintFrame`）与目标画幅（`params.target_size` = 原图 + 四边外扩吸附常用比例）写进任务节点后关窗 → 再点面板「生成」。未调整时「生成」置灰并提示；画布上**不再**挂画框（旧 `OutpaintFrame.tsx` 已删）；目标画幅下拉也从面板移除（只由弹窗写）。纯函数在 `canvas/outpaint.ts`
+- **扩图也是「弹窗调整 → 面板生成」**（2026-12-08 用户要求，和涂抹同一套）：面板底栏「生成」旁有「调整 / 重新调整」按钮 → 打开 `OutpaintDialog`（原图居中 + 四周虚线画框，**只负责拖**：重置 / 取消 / 完成）→ 点「完成」把画框（原图像素，`data.outpaintFrame`）与目标画幅（`params.target_size` = 原图 + 四边外扩吸附常用比例）写进任务节点后关窗 → 再点面板「生成」。未调整时「生成」置灰并提示；画布上**不再**挂画框（旧 `OutpaintFrame.tsx` 已删）；目标画幅下拉也从面板移除（只由弹窗写）。纯函数在 `canvas/outpaint.ts`。
+  - **快捷比例（2026-12-17 用户要求）**：舞台下方一行「快捷比例」，外观与生图参数面板的「比例」完全一致（共享 `canvas/aspectUi.tsx` 的 `AspectGlyph` / `groupButtonStyle`）。**比例只能是这 8 个给定比例之一（默认高亮原图吸附到的比例）；非比例的自由拖边已取消，只保留 4 个角手柄**：点比例 → 自动生成包住原图的居中最小比例框（`fitAspectFrame`；同比例时放大一圈）；拖框 = 整框平移（`moveOutpaintFrame`，**方向跟鼠标一致**：往右拖 = 框往右 = 左边少扩右边多扩，四边在 bounds 内）；拖角 = **等比缩放**（`resizeOutpaintFrame`，对角固定，只改大小不改比例，下限是包住原图的最小比例框、上限是 bounds）。舞台尺寸固定不跳；比例变化时原图显示**只缩不放**（`aspectGeometry`），保证任意比例都装得下并留拖动余量。「重置」= 清空画框 + 比例回到原图吸附值。`data.outpaintAspect` 始终写入；`target_size = aspect`。
 - **派生关系 Provenance**：每个结果节点记录 `sources[] / prompt / model / params / cost / timestamp`
 - 撤销重做（命令模式，Agent 写入同样入栈）
 - 画布随项目持久化：改动后防抖保存（`store/projects.ts`）
@@ -223,6 +224,21 @@
 - 真实模型端到端验证：`STUDIO_TEST_MODELS=… STUDIO_TEST_IMAGE=… STUDIO_TEST_MASK=… cargo test --lib inference::live -- --ignored --nocapture`
 - 平台策略：**macOS 优先（首发 arm64），同步适配 Windows x64**
 
+### 2.8 工具箱（纯本地图像处理，2026-12-17 改版）
+
+- 入口：`src/views/ToolboxView.tsx`（列表 + 文件区 + 参数）；预览在 `src/views/toolbox/ToolPreview.tsx`，纯计算在 `src/views/toolbox/previewMath.ts`；文本类输入框**必须显式写 `type="text"`**（全局 32px 高度规则按 `input[type="text"]` 匹配，不写会掉到 20px）
+- **不用下拉**：所有 `select` 字段一律渲染成 Button 样式的单选按钮组 `src/components/ui/ButtonGroup.tsx`（`role="radiogroup"` + `role="radio"`，选中态 accent 描边）；数值参数用滑块 `src/components/ui/Slider.tsx`（原生 range 自绘，右侧带可输入数值框，样式在 `theme.css` 的 `.ds-slider`）
+- 逐工具约定：
+  - 格式转换：目标格式按钮组（PNG / JPG / WebP / GIF）；质量滑块（1–100，默认 85，仅 JPG 生效）
+  - 压缩：输出格式按钮组（JPG / WebP / PNG）；质量滑块**默认 70**
+  - 调整大小：方式按钮组（按最长边 / 按比例（%）/ 按像素（会拉伸））；数值用滑块（最长边默认 1920；比例 1–800% 默认 50；像素模式显示宽 / 高滑块，缺省用原图尺寸并自动回填）+ **没有预览区**，参数区底部显示「输出尺寸」提示（第一张原图尺寸由 ToolboxView 自己读，不依赖预览）
+  - 裁剪：比例按钮组（**自由** / 1:1 / 3:4 / 9:16 / 16:9，默认自由）；**鼠标操作**——预览里拖动框内移动、拖动 8 个手柄任意缩放（横向 / 纵向 / 方形均可），比例锁定时只给 4 个角手柄并等比缩放；X / Y / 宽 / 高 数值框与拖动双向同步；提交时**始终发 `ratio: "free"` + 像素框**（比例锁定只是交互约束，必须采纳用户拖过的位置）+ 实时预览
+  - 旋转翻转：操作按钮组（右转 90° / 左转 90° / 旋转 180° / 水平翻转 / 垂直翻转）+ 实时预览
+  - 水印：水印文字输入 + 不透明度滑块（0–100%，默认 40）+ 位置按钮组（右下 / 左下 / 右上 / 左上 / 底部居中）+ 实时预览（排版与 Rust 水印叠加算法一致）。预览的水印**先画到离屏画布（100% 不透明）再整体按不透明度 `drawImage` 合成**——WKWebView（桌面端）在 `fillText` 带阴影时会忽略 `globalAlpha`，直接设会不透明度无效
+  - 色彩调整：亮度 / 对比 / 饱和 / 色温全部滑块（-100 ~ 100，默认 0）+ 实时预览（逐像素公式与 Rust `op_color_adjust` 一致）
+- 预览规则：**只预览第一张已选图片**；全部走 Canvas 2D 前端实时计算（参数变化零 IPC）；裁剪为原图 + 压暗裁剪框外区域 + 手柄覆盖层；参数区与预览区**各占 50%**（`lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]`，预览工具不再限宽 `max-w`），标题旁标注「仅预览第一张」
+- 校验：`pnpm verify:toolbox`（工具默认值 / `resize` 目标尺寸 / 裁剪框几何与比例锁定 / 色彩调整公式）
+
 ---
 
 ## 3. 技术栈
@@ -311,6 +327,7 @@ pnpm verify:catalog   # catalog 合并 / 校验 / 门控的纯逻辑验证（改
 pnpm verify:image     # 图像适配器 / 前置校验 / 画布载入消毒的纯逻辑验证
 pnpm verify:tasks     # 节点任务表 / 命名 / 连线规则 / 生成数量的纯逻辑验证
 pnpm verify:local-ai  # 本地 AI 的蒙版处理（膨胀 / 腐蚀 / 羽化）、OCR 角度归一化、工具参数声明的纯逻辑验证
+pnpm verify:toolbox   # 工具箱默认参数 / 调整大小目标尺寸 / 裁剪框几何 / 色彩调整公式的纯逻辑验证
 pnpm verify:browser   # 浏览器自动化验收：自动起 vite + 无头 Chrome，抓控制台报错并截图到 .shots/
 pnpm tauri build      # 打包桌面应用（发版走 GitHub Actions：tag v* → .github/workflows/release.yml）
 cd src-tauri && cargo check   # Rust 校验

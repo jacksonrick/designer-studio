@@ -605,6 +605,36 @@ mod tests {
     }
 
     #[test]
+    fn 水印_不透明度控制叠加强度() {
+        use base64::Engine;
+
+        let black = DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(8, 8, image::Rgba([0, 0, 0, 255])));
+        let white = DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(8, 8, image::Rgba([255, 255, 255, 255])));
+        let src = png_bytes(&black);
+        let overlay_b64 = base64::engine::general_purpose::STANDARD.encode(png_bytes(&white));
+
+        let full = run(
+            "watermark",
+            &src,
+            &params(&format!(r#"{{"overlay_base64":"{overlay_b64}","opacity":100,"position":"tl","margin":0}}"#)),
+        )
+        .unwrap();
+        let half = run(
+            "watermark",
+            &src,
+            &params(&format!(r#"{{"overlay_base64":"{overlay_b64}","opacity":50,"position":"tl","margin":0}}"#)),
+        )
+        .unwrap();
+        let full_px = decode(&full.bytes).unwrap().to_rgba8().get_pixel(0, 0).0;
+        let half_px = decode(&half.bytes).unwrap().to_rgba8().get_pixel(0, 0).0;
+        assert_eq!(full_px[0], 255, "100% 不透明度应完全覆盖：{full_px:?}");
+        assert!(
+            half_px[0] > 100 && half_px[0] < 160,
+            "50% 不透明度应落在中间亮度：{half_px:?}"
+        );
+    }
+
+    #[test]
     fn 路径校验拒绝穿越() {
         assert!(is_safe_relative_path("a/b.png"));
         // Windows 相对路径（反斜杠是合法分隔符，不再一刀切判非法）

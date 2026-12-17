@@ -27,8 +27,12 @@ import { useOutpaintStore } from "../src/canvas/outpaintStore";
 import {
   clampOutpaint,
   EMPTY_FRAME,
+  fitAspectFrame,
   isExpanded,
+  moveOutpaintFrame,
   outpaintTargetSize,
+  parseAspectRatio,
+  resizeOutpaintFrame,
 } from "../src/canvas/outpaint";
 
 let passed = 0;
@@ -323,6 +327,74 @@ test("扩图画框：目标画幅 = 原图 + 四边外扩，吸附到常用比�
   assert.equal(clampOutpaint(-20, 200), 0);
   assert.equal(clampOutpaint(999, 200), 200);
   assert.equal(clampOutpaint(Number.NaN, 200), 0);
+});
+
+test("扩图快捷比例：居中比例框 + 同比例放大 + 整框拖动方向 + 拖角等比缩放", () => {
+  assert.equal(parseAspectRatio("9:16"), 9 / 16);
+  assert.equal(parseAspectRatio("坏值"), null);
+  assert.equal(parseAspectRatio("0:1"), null);
+
+  // 1024×1024 选 9:16：上下各扩 398 → 1024×1820，吸附回 9:16
+  const tall = fitAspectFrame(1024, 1024, "9:16", 600, 600);
+  assert.deepEqual(tall, { l: 0, t: 398, r: 0, b: 398 });
+  assert.equal(outpaintTargetSize(1024, 1024, tall!), "9:16");
+
+  // 1024×1024 选 16:9：左右均分外扩 → 吸附回 16:9
+  const wide = fitAspectFrame(1024, 1024, "16:9", 600, 600);
+  assert.equal(wide!.t + wide!.b, 0);
+  assert.equal(wide!.l + wide!.r, Math.round((1024 * 16) / 9 - 1024));
+  assert.equal(wide!.l, wide!.r);
+  assert.equal(outpaintTargetSize(1024, 1024, wide!), "16:9");
+
+  // 同比例（1:1 图点 1:1）：放大一圈，不能是空画框
+  const same = fitAspectFrame(1024, 1024, "1:1", 400, 400);
+  assert.ok(same && isExpanded(same));
+  assert.equal(same!.l, same!.r);
+  assert.equal(same!.t, same!.b);
+  assert.ok(same!.l > 0 && same!.l <= 400);
+  assert.equal(outpaintTargetSize(1024, 1024, same!), "1:1");
+
+  // bounds 装不下 → null（弹窗据此缩小原图显示比例）
+  assert.equal(fitAspectFrame(1024, 1024, "21:9", 50, 50), null);
+
+  // 整框拖动：方向跟鼠标一致（往右拖 = 框往右 = 左边少扩、右边多扩）
+  const totalX = wide!.l + wide!.r;
+  const right = moveOutpaintFrame(wide!, 9999, 0, 800, 800);
+  assert.equal(right.l, 0);
+  assert.equal(right.r, totalX);
+  const left = moveOutpaintFrame(wide!, -9999, 0, 800, 800);
+  assert.equal(left.l, totalX);
+  assert.equal(left.r, 0);
+  // bounds 比单边外扩小时贴边，总外扩量不变
+  const tight = moveOutpaintFrame(wide!, 9999, 0, 600, 600);
+  assert.equal(tight.l, totalX - 600);
+  assert.equal(tight.r, 600);
+  assert.equal(tight.l + tight.r, totalX);
+  // 纵向没有外扩：左右拖动不影响上下
+  assert.deepEqual(moveOutpaintFrame(wide!, 0, 200, 600, 600), wide);
+
+  // 拖角等比缩放：9:16 居中框（1024×1820）→ 右下角往右 100，左上固定、框变大仍 9:16
+  const grown = resizeOutpaintFrame(tall!, "br", 100, 0, 1024, 1024, "9:16", 600, 600);
+  assert.equal(grown.l, tall!.l);
+  assert.equal(grown.t, tall!.t);
+  assert.equal(grown.r, 100);
+  const gw = 1024 + grown.l + grown.r;
+  const gh = 1024 + grown.t + grown.b;
+  assert.ok(Math.abs(gw / gh - 9 / 16) < 0.002, `拖角后比例仍应是 9:16（${gw}x${gh}）`);
+  // 拖左上角往左上（dx 为负）= 变大；右下固定
+  const grownTl = resizeOutpaintFrame(tall!, "tl", -100, 0, 1024, 1024, "9:16", 600, 600);
+  assert.equal(grownTl.r, tall!.r);
+  assert.equal(grownTl.b, tall!.b);
+  assert.ok(grownTl.l > tall!.l);
+  // 往里拖不能缩到包不住原图（下限 = 能包住原图的最小比例框）
+  const shrunk = resizeOutpaintFrame(grown, "br", -9999, -9999, 1024, 1024, "9:16", 600, 600);
+  assert.equal(shrunk.l, tall!.l);
+  assert.equal(shrunk.t, tall!.t);
+  assert.ok(shrunk.r <= 1 && shrunk.b <= 399);
+  // 往外拖不能超过 bounds，且比例仍锁定
+  const capped = resizeOutpaintFrame(tall!, "br", 9999, 9999, 1024, 1024, "9:16", 400, 400);
+  assert.ok(capped.r <= 400 && capped.b <= 400);
+  assert.equal(capped.b, 400);
 });
 
 test("图层文字分离：建任务节点并连成原图；「图层分离」入口已移除", () => {

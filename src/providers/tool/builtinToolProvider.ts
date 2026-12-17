@@ -387,7 +387,7 @@ export const BUILTIN_TOOLS: ToolSpec[] = [
       { key: "target_format", label: "输出格式", type: "select", options: [
         { label: "JPG", value: "jpg" }, { label: "WebP", value: "webp" }, { label: "PNG", value: "png" },
       ], default: "jpg" },
-      { key: "quality", label: "质量", type: "number", min: 1, max: 100, step: 1, default: 80 },
+      { key: "quality", label: "质量", type: "number", min: 1, max: 100, step: 1, default: 70 },
     ],
     needsModel: false,
     billable: false,
@@ -402,7 +402,7 @@ export const BUILTIN_TOOLS: ToolSpec[] = [
       { key: "mode", label: "方式", type: "select", options: [
         { label: "按最长边", value: "longest" }, { label: "按比例（%）", value: "scale" }, { label: "按像素（会拉伸）", value: "pixel" },
       ], default: "longest" },
-      { key: "value", label: "数值（最长边 px / 百分比）", type: "number", default: 1920 },
+      { key: "value", label: "数值（最长边 px / 百分比）", type: "number", min: 1, max: 16384, step: 1, default: 1920 },
       { key: "width", label: "宽（按像素时必填）", type: "number", min: 1, max: 16384, step: 1 },
       { key: "height", label: "高（按像素时必填）", type: "number", min: 1, max: 16384, step: 1 },
     ],
@@ -413,12 +413,12 @@ export const BUILTIN_TOOLS: ToolSpec[] = [
     id: "crop",
     displayName: "裁剪",
     category: "image-ops",
-    description: "按比例居中裁剪，或按像素框裁剪",
+    description: "在预览中拖动手柄自由裁剪，或按比例锁定裁剪区域",
     inputs: [
       { key: "files", label: "文件", type: "assets", required: true },
       { key: "ratio", label: "比例", type: "select", options: [
-        { label: "按像素框（见下方坐标）", value: "free" }, { label: "1:1", value: "1:1" }, { label: "3:4", value: "3:4" }, { label: "9:16", value: "9:16" }, { label: "16:9", value: "16:9" },
-      ], default: "1:1" },
+        { label: "自由", value: "free" }, { label: "1:1", value: "1:1" }, { label: "3:4", value: "3:4" }, { label: "9:16", value: "9:16" }, { label: "16:9", value: "16:9" },
+      ], default: "free" },
       { key: "x", label: "左上角 X（按像素框）", type: "number", min: 0, step: 1, default: 0 },
       { key: "y", label: "左上角 Y（按像素框）", type: "number", min: 0, step: 1, default: 0 },
       { key: "width", label: "宽（按像素框）", type: "number", min: 1, step: 1 },
@@ -463,7 +463,7 @@ export const BUILTIN_TOOLS: ToolSpec[] = [
     description: "文字水印，可设位置与不透明度",
     inputs: [
       { key: "files", label: "文件", type: "assets", required: true },
-      { key: "text", label: "水印文字", type: "text", required: true },
+      { key: "text", label: "水印文字", type: "text", required: true, placeholder: "输入水印文字" },
       { key: "opacity", label: "不透明度 (%)", type: "number", min: 0, max: 100, step: 1, default: 40 },
       { key: "position", label: "位置", type: "select", options: [
         { label: "右下", value: "br" }, { label: "左下", value: "bl" }, { label: "右上", value: "tr" }, { label: "左上", value: "tl" }, { label: "底部居中", value: "bc" },

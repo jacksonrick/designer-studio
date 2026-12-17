@@ -1,7 +1,7 @@
 {
   "name": "studio",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "设计师本地 AI 视觉工作台（无限画布 + Agent）",
   "license": "MIT",
   "repository": {
@@ -26,6 +26,7 @@
     "verify:align": "rm -rf .verify-out && mkdir -p .verify-out && printf '{\"type\":\"commonjs\"}' > .verify-out/package.json && tsc scripts/verify-align.ts --ignoreConfig --ignoreDeprecations 6.0 --types node --rootDir . --outDir .verify-out --module commonjs --target es2022 --moduleResolution node --resolveJsonModule --esModuleInterop --skipLibCheck --strict && node .verify-out/scripts/verify-align.js",
     "verify:local-ai": "rm -rf .verify-out && mkdir -p .verify-out && printf '{\"type\":\"commonjs\"}' > .verify-out/package.json && tsc scripts/verify-local-ai.ts --ignoreConfig --ignoreDeprecations 6.0 --types node --rootDir . --outDir .verify-out --module commonjs --target es2022 --moduleResolution node --resolveJsonModule --esModuleInterop --skipLibCheck --strict && node .verify-out/scripts/verify-local-ai.js",
     "verify:sketch": "rm -rf .verify-out && mkdir -p .verify-out && printf '{\"type\":\"commonjs\"}' > .verify-out/package.json && tsc scripts/verify-sketch.ts --ignoreConfig --ignoreDeprecations 6.0 --types node --rootDir . --outDir .verify-out --module commonjs --target es2022 --moduleResolution node --resolveJsonModule --esModuleInterop --skipLibCheck --strict && node .verify-out/scripts/verify-sketch.js",
+    "verify:toolbox": "rm -rf .verify-out && mkdir -p .verify-out && printf '{\"type\":\"commonjs\"}' > .verify-out/package.json && tsc scripts/verify-toolbox.ts --ignoreConfig --ignoreDeprecations 6.0 --types node --rootDir . --outDir .verify-out --module commonjs --target es2022 --moduleResolution node --resolveJsonModule --esModuleInterop --skipLibCheck --strict && node .verify-out/scripts/verify-toolbox.js",
     "verify:agent": "rm -rf .verify-out && mkdir -p .verify-out && printf '{\"type\":\"commonjs\"}' > .verify-out/package.json && tsc scripts/verify-agent.ts --ignoreConfig --ignoreDeprecations 6.0 --types node --rootDir . --outDir .verify-out --module commonjs --target es2022 --moduleResolution node --resolveJsonModule --esModuleInterop --skipLibCheck --strict && node .verify-out/scripts/verify-agent.js",
     "verify:browser": "node scripts/browser-check.mjs",
     "tauri": "tauri",

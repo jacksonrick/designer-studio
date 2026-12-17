@@ -78,13 +78,13 @@ export function Sidebar() {
     >
       {/* 左上角 Logo：与顶栏同一行，栏与顶栏之间不画分隔线 —— 两者是一整块外壳 */}
       <div
-        className="flex w-full shrink-0 items-center justify-center"
+        className="flex w-full shrink-0 items-center justify-center mt-4"
         style={{ height: TOPBAR_H }}
       >
-        <img src="/tauri.svg" alt="Logo" className="h-5 w-5" />
+        <img src="/logo.png" alt="Logo" style={{ height: 40 }} />
       </div>
 
-      <nav className="mt-1 flex w-full flex-col items-center gap-2">
+      <nav className="mt-4 flex w-full flex-col items-center gap-2">
         {NAV_ITEMS.filter((item) => item.key !== "settings").map((item) => (
           <RailButton
             key={item.key}

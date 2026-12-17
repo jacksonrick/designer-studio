@@ -1690,6 +1690,144 @@ if (!ONLY || ONLY === "toolbox") {
   check("工具箱提供「从素材库选择」入口", tb.libraryBtn);
   check("文件区提示可多选（多选即批处理）", tb.multiHint && tb.fileSection);
   await shot("toolbox-files");
+
+  /* 工具箱改版：单选按钮组（非下拉）/ 滑块 / 实时预览区 */
+  const fmt = await evaluate(`(() => {
+    const groups = [...document.querySelectorAll('[role="radiogroup"]')];
+    const quality = document.querySelector('[data-role="field-quality"] input[type="range"]');
+    return {
+      selects: document.querySelectorAll("select").length,
+      groups: groups.length,
+      radios: document.querySelectorAll('[role="radio"]').length,
+      checked: document.querySelector('[role="radio"][aria-checked="true"]')?.textContent?.trim() ?? "",
+      quality: quality ? Number(quality.value) : null,
+    };
+  })()`);
+  check(
+    "格式转换：目标格式用 Button 样式单选按钮组（页面没有 select 下拉）",
+    fmt.selects === 0 && fmt.groups >= 1 && fmt.radios === 4 && fmt.checked === "WebP",
+    `select ${fmt.selects} · 按钮组 ${fmt.groups} · 选中「${fmt.checked}」`,
+  );
+  check("格式转换：质量用滑块（默认 85）", fmt.quality === 85, `质量 ${fmt.quality}`);
+
+  await clickButton("压缩");
+  const comp = await evaluate(`(() => {
+    const quality = document.querySelector('[data-role="field-quality"] input[type="range"]');
+    const checked = document.querySelector('[data-role="field-target_format"] [role="radio"][aria-checked="true"]');
+    return { quality: quality ? Number(quality.value) : null, checked: checked?.textContent?.trim() ?? "" };
+  })()`);
+  check("压缩：质量默认 70 且用滑块", comp.quality === 70, `质量 ${comp.quality}`);
+  check("压缩：输出格式用按钮组（默认 JPG）", comp.checked === "JPG", `选中「${comp.checked}」`);
+
+  await clickButton("调整大小");
+  await sleep(400);
+  const resize = await evaluate(`(() => {
+    const modeGroup = document.querySelector('[data-role="field-mode"]');
+    const preview = document.querySelector('[data-role="tool-preview"]');
+    const range = document.querySelector('[data-role="field-value"] input[type="range"]');
+    return {
+      modes: modeGroup ? modeGroup.querySelectorAll('[role="radio"]').length : 0,
+      slider: range ? { min: Number(range.min), max: Number(range.max), value: Number(range.value) } : null,
+      preview: !!preview,
+    };
+  })()`);
+  check(
+    "调整大小：方式用按钮组 + 数值用滑块，去掉预览区",
+    resize.modes === 3 && !!resize.slider && !resize.preview,
+    resize.slider ? `滑块 ${resize.slider.min}–${resize.slider.max}（当前 ${resize.slider.value}）· 预览 ${resize.preview}` : "没找到滑块",
+  );
+  await shot("toolbox-resize");
+
+  await clickButton("裁剪");
+  await sleep(400);
+  const crop = await evaluate(`(() => {
+    const ratio = document.querySelector('[data-role="field-ratio"]');
+    const preview = document.querySelector('[data-role="tool-preview"]');
+    const params = ratio?.closest("section");
+    const pr = preview?.getBoundingClientRect();
+    const pa = params?.getBoundingClientRect();
+    return {
+      ratios: ratio ? [...ratio.querySelectorAll('[role="radio"]')].map((b) => b.textContent.trim()) : [],
+      checked: ratio?.querySelector('[role="radio"][aria-checked="true"]')?.textContent?.trim() ?? "",
+      fields: ["x", "y", "width", "height"].every((k) => !!document.querySelector(\`[data-role="crop-field-\${k}"]\`)),
+      preview: !!preview,
+      previewText: preview?.innerText ?? "",
+      layout: pr && pa ? { previewW: Math.round(pr.width), paramsW: Math.round(pa.width), sameRow: Math.abs(pr.top - pa.top) < 2 } : null,
+    };
+  })()`);
+  check(
+    "裁剪：比例为按钮组且默认自由裁剪",
+    crop.ratios.length === 5 && crop.ratios.includes("自由") && crop.checked === "自由",
+    `选中「${crop.checked}」· ${crop.ratios.join(" / ")}`,
+  );
+  check("裁剪：带预览区与裁剪框数值（X / Y / 宽 / 高）", crop.preview && crop.fields);
+  check(
+    "预览区只预览第一张（无图时给出空态提示）",
+    crop.previewText.includes("仅预览第一张") && crop.previewText.includes("导入图片后在这里实时预览"),
+    crop.previewText.replace(/\s+/g, " ").slice(0, 70),
+  );
+  check(
+    "参数区与预览区各占 50%",
+    !!crop.layout && Math.abs(crop.layout.previewW - crop.layout.paramsW) <= 4 && crop.layout.sameRow,
+    crop.layout ? `参数 ${crop.layout.paramsW}px · 预览 ${crop.layout.previewW}px` : "没量到宽度",
+  );
+  await shot("toolbox-crop");
+
+  await clickButton("旋转翻转");
+  await sleep(400);
+  const flipBefore = await evaluate(`(() => {
+    const g = document.querySelector('[data-role="field-action"]');
+    return g ? [...g.querySelectorAll('[role="radio"]')].map((b) => ({ t: b.textContent.trim(), on: b.getAttribute("aria-checked") })) : [];
+  })()`);
+  const flipBtn = await rectOf('[data-role="field-action"] [role="radio"]', "水平翻转");
+  if (flipBtn) await click(flipBtn.x, flipBtn.y);
+  await sleep(250);
+  const flipAfter = await evaluate(`(() => {
+    const g = document.querySelector('[data-role="field-action"]');
+    const preview = document.querySelector('[data-role="tool-preview"]');
+    return {
+      checked: g?.querySelector('[role="radio"][aria-checked="true"]')?.textContent?.trim() ?? "",
+      preview: !!preview,
+    };
+  })()`);
+  check(
+    "旋转翻转：操作用按钮组，点击切换选中",
+    flipBefore.length === 5 && flipBefore.some((x) => x.on === "true") && flipAfter.checked === "水平翻转",
+    `选中「${flipAfter.checked}」`,
+  );
+  check("旋转翻转：带预览区", flipAfter.preview);
+
+  await clickButton("水印");
+  await sleep(400);
+  const wm = await evaluate(`(() => {
+    const pos = document.querySelector('[data-role="field-position"]');
+    const op = document.querySelector('[data-role="field-opacity"] input[type="range"]');
+    const textInput = [...document.querySelectorAll('input')].find((i) => i.placeholder === "输入水印文字");
+    return {
+      positions: pos ? pos.querySelectorAll('[role="radio"]').length : 0,
+      opacity: op ? Number(op.value) : null,
+      textHeight: textInput ? Math.round(textInput.getBoundingClientRect().height) : null,
+      preview: !!document.querySelector('[data-role="tool-preview"]'),
+    };
+  })()`);
+  check("水印：位置用按钮组、不透明度用滑块（默认 40）", wm.positions === 5 && wm.opacity === 40, `位置 ${wm.positions} 项 · 不透明度 ${wm.opacity}`);
+  check("水印：文字输入框与其他控件同高（32px）", wm.textHeight === 32, `输入框高度 ${wm.textHeight}px`);
+  check("水印：带预览区", wm.preview);
+  await shot("toolbox-watermark");
+
+  await clickButton("色彩调整");
+  await sleep(400);
+  const color = await evaluate(`(() => {
+    const sliders = ["brightness", "contrast", "saturation", "temperature"].map((k) => document.querySelector(\`[data-role="field-\${k}"] input[type="range"]\`));
+    return {
+      sliders: sliders.filter(Boolean).length,
+      ranges: sliders.filter(Boolean).every((el) => Number(el.min) === -100 && Number(el.max) === 100 && Number(el.value) === 0),
+      preview: !!document.querySelector('[data-role="tool-preview"]'),
+    };
+  })()`);
+  check("色彩调整：四个参数全部用滑块（-100 ~ 100，默认 0）", color.sliders === 4 && color.ranges, `${color.sliders} 个滑块`);
+  check("色彩调整：带预览区", color.preview);
+  await shot("toolbox-color");
 }
 
 if (!ONLY || ONLY === "settings") {

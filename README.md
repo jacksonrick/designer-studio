@@ -8,15 +8,15 @@
 
 一个**本地运行**的设计工作台，使用无限画布。
 
-> 当前版本 `0.1.0`，仅提供 **macOS / Windows** 安装包。
-
 ## 界面
 
-| 画布：节点 + 连线 + 拖拽任务菜单 | Agent：`@` 引用节点、技能包出图 |
-| --- | --- |
-| ![画布](docs/screenshots/canvas.png) | ![Agent](docs/screenshots/agent.png) |
-| **我的项目** | **在线模型：多供应商 + 能力标签** |
-| ![项目](docs/screenshots/projects.png) | ![模型](docs/screenshots/models.png) |
+| 画布：节点 + 连线 + 拖拽任务菜单                       | Agent：`@` 引用节点、技能包出图                      |
+| ----------------------------------------- | ----------------------------------------- |
+| ![画布](docs/screenshots/canvas.png)        | ![Agent](docs/screenshots/agent.png)      |
+| **资产**                                  | **在线模型：多供应商 + 能力标签**                      |
+| ![项目](docs/screenshots/assets.png)      | ![模型](docs/screenshots/models.png)        |
+| 技能包                                       | 工具箱                                       |
+| ![技能包](docs/screenshots/skills.png)      | ![工具箱](docs/screenshots/tools.png) |
 
 ## 功能
 
@@ -37,15 +37,12 @@
 
 ### 技能包
 
-声明式文件包（`skill.yaml` + `SKILL.md`），内置 5 个：
+声明式文件包（`skill.yaml` + `SKILL.md`），内置 电子商务 / 品牌视觉 / 社交媒体 / 创意风格 四大类，支持用户自定义创建技能：
 
-| 技能包 | 用途 |
-| --- | --- |
-| 电商主图 | 产品真值不动，按商业力度重搭场景与设计化文字块 |
-| 活动主视觉 | 一句话需求 → 主视觉，同系列换渠道不漂 |
-| 产品场景图 | 产品外观零改动，按用途重搭商业级场景 / 样机 |
-| 系列风格图 | 锁定参考图视觉语言，批量出同风格系列 |
-| 品牌规范板 | 色卡带色号、字级带字号、构图带规则，一页可执行 |
+- 电子商务：商品主图、商品卖点、商品模特图、商品详情页、规格说明图、商品促销图
+- 品牌视觉：LOGO设计、视觉方向板、品牌包装、品牌IP设计
+- 社交媒体：社媒海报、文章配图、公众号封面
+- 创意风格：角色设定板、角色三视图、人物IP形象设计、宠物IP形象设计
 
 ### 图层与改文字
 
@@ -67,28 +64,26 @@
 
 到 [Releases](https://github.com/jacksonrick/designer-studio/releases) 下载对应平台安装包：
 
-| 平台 | 文件 | 说明 |
-| --- | --- | --- |
-| macOS（Apple Silicon） | `Designer Studio_*_aarch64.dmg` | macOS 13+（不支持 Intel Mac） |
-| Windows 10/11（x64） | `Designer Studio_*_x64-setup.exe` / `.msi` | 需要 WebView2，安装包会自动引导 |
+| 平台                   | 文件                                         | 说明                       |
+| -------------------- | ------------------------------------------ | ------------------------ |
+| macOS（Apple Silicon） | `Designer Studio_*_aarch64.dmg`            | macOS 13+（不支持 Intel Mac） |
+| Windows 10/11（x64）   | `Designer Studio_*_x64-setup.exe` / `.msi` | 需要 WebView2，安装包会自动引导     |
 
 安装包**默认未签名**（项目未购买证书）：
 
 - macOS 首次打开被拦下时，右键 App → **打开**，或执行 `xattr -d com.apple.quarantine "/Applications/Designer Studio.app"`。
 - Windows 出现 SmartScreen 提示时，点「更多信息 → 仍要运行」。
 
-正式对外分发建议配置签名与公证，见 [发版](#发版release)。
-
 ## 从源码运行
 
 ### 前置依赖
 
-| 依赖 | 版本 | 说明 |
-| --- | --- | --- |
-| Node.js | 22+ | 前端构建 |
-| pnpm | 12.15.0 | 由 `packageManager` 锁定，建议 `corepack enable` |
-| Rust | stable（1.85+） | edition 2024 |
-| Tauri 平台依赖 | — | macOS 装 Xcode Command Line Tools；Windows 装 MSVC C++ 生成工具 + WebView2 |
+| 依赖         | 版本            | 说明                                                                  |
+| ---------- | ------------- | ------------------------------------------------------------------- |
+| Node.js    | 22+           | 前端构建                                                                |
+| pnpm       | 12.15.0       | 由 `packageManager` 锁定，建议 `corepack enable`                          |
+| Rust       | stable（1.85+） | edition 2024                                                        |
+| Tauri 平台依赖 | —             | macOS 装 Xcode Command Line Tools；Windows 装 MSVC C++ 生成工具 + WebView2 |
 
 ```bash
 pnpm install
@@ -123,13 +118,13 @@ pnpm tauri build  # 打本机安装包，产物在 src-tauri/target/release/bund
 
 ## 技术栈
 
-| 层 | 技术 |
-| --- | --- |
-| 前端 | React 19 · TypeScript 6 · Vite 8 · Zustand 5 · React Flow (`@xyflow/react` 13) · Tailwind CSS 4 |
-| 桌面 | Tauri 2（macOS WKWebView / Windows WebView2） |
-| 后端 | Rust 2024 · rusqlite · reqwest(rustls) · image · ort（ONNX Runtime） · aes-gcm · blake3 |
-| Agent | `@earendil-works/pi-agent-core` + `pi-ai` |
-| 本地 AI | LaMa（消除） · Real-ESRGAN（超分） · BiRefNet（抠图） · PP-OCR（文字检测识别） |
+| 层     | 技术                                                                                              |
+| ----- | ----------------------------------------------------------------------------------------------- |
+| 前端    | React 19 · TypeScript 6 · Vite 8 · Zustand 5 · React Flow (`@xyflow/react` 13) · Tailwind CSS 4 |
+| 桌面    | Tauri 2（macOS WKWebView / Windows WebView2）                                                     |
+| 后端    | Rust 2024 · rusqlite · reqwest(rustls) · image · ort（ONNX Runtime） · aes-gcm · blake3           |
+| Agent | `@earendil-works/pi-agent-core` + `pi-ai`                                                       |
+| 本地 AI | LaMa（消除） · Real-ESRGAN（超分） · BiRefNet（抠图） · PP-OCR（文字检测识别）                                      |
 
 ## 目录结构
 
@@ -152,11 +147,8 @@ pnpm tauri build  # 打本机安装包，产物在 src-tauri/target/release/bund
 │       ├── credentials/    密钥加密存储
 │       └── usage/          用量统计
 ├── skills/                 内置技能包（skill.yaml + SKILL.md）
-├── docs/                   产品需求（PRD）与截图
-└── .github/workflows/      CI 与多平台 Release
+└──  docs/                  产品需求（PRD）
 ```
-
-更多细节：产品需求见 [docs/PRD.md](docs/PRD.md)，开发规范与交互硬规则见 [AGENTS.md](AGENTS.md)。
 
 ## 贡献
 

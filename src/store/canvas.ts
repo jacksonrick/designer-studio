@@ -161,6 +161,8 @@ export interface StudioNodeData extends Record<string, unknown> {
   prompt?: string;
   /** 扩图画框：相对卡片四边向外扩出的像素（选中「扩图」时可拖） */
   outpaintFrame?: { l: number; t: number; r: number; b: number };
+  /** 扩图锁定的快捷比例（弹窗里点过比例按钮才写；没有 = 自由拖边） */
+  outpaintAspect?: string;
   /**
    * 涂抹 / 圈注结果（局部编辑 / 圈注编辑 / 智能消除）：画笔点「完成」后存进来，
    * 面板的「生成」把它当作蒙版 / 标注层输入；改参数 / 改提示词不用重涂。

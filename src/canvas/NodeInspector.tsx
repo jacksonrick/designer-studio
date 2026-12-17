@@ -54,6 +54,7 @@ import { runJob, type JobInput } from "./runJob";
 import { cancelJob } from "./jobs";
 import { runLayerTextSplit } from "./layerJob";
 import { AssetThumb } from "./AssetThumb";
+import { AspectGlyph, groupButtonStyle } from "./aspectUi";
 
 const CONTROL: React.CSSProperties = {
   background: "var(--surface-control)",
@@ -64,46 +65,11 @@ const CONTROL: React.CSSProperties = {
 /** 面板里所有输入框 / 下拉统一 32px 高（与全局 --control-h 一致） */
 const FIELD_CLASS = "h-[32px] rounded-[8px] px-2 text-[12px] leading-[16px]";
 
-/** 按钮组：选中项白描边 */
-function groupButtonStyle(active: boolean, disabled = false): React.CSSProperties {
-  return {
-    background: "var(--surface-control)",
-    color: disabled
-      ? "var(--text-tertiary)"
-      : active
-        ? "var(--text-primary)"
-        : "var(--text-secondary)",
-    border: active ? "1px solid var(--text-primary)" : "0.5px solid var(--border-subtle)",
-    opacity: disabled ? 0.45 : 1,
-  };
-}
-
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
     <span className="text-[13px] leading-[18px]" style={{ color: "var(--text-secondary)" }}>
       {children}
     </span>
-  );
-}
-
-/** 比例小图标：按比例画一个小圆角矩形 */
-function AspectGlyph({ aspect }: { aspect: string }) {
-  const [w, h] = aspect.split(":").map(Number);
-  const ratio = w && h ? w / h : 1;
-  const max = 12;
-  const width = ratio >= 1 ? max : Math.max(5, Math.round(max * ratio));
-  const height = ratio >= 1 ? Math.max(5, Math.round(max / ratio)) : max;
-  return (
-    <span
-      aria-hidden
-      style={{
-        width,
-        height,
-        borderRadius: 3,
-        border: "1.2px solid currentColor",
-        display: "inline-block",
-      }}
-    />
   );
 }
 
